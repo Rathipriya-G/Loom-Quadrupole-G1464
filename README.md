@@ -33,14 +33,16 @@ focus and activation.
 
 - **First Selvedge**: introductory, single-screen trial. Guide its fixed two-ion supply
   into A, then B. The woven warp is decorative; it does not tangle or obstruct ions.
-- **Twin Current**: repeat the A-then-B route and meet both output targets.
+- **Twin Current**: advanced single-screen trial with a longer serpentine tube, a faster
+  four-ion supply, and two deliveries required in each chute. Use both quadrupole nodes
+  to alternate between A and B.
 
-The output-balance HUD tracks actual ion entries independently: both chutes target 2
-deliveries across the trials. Each ion must cross the chute
-opening while moving forward and fit within its opening. The final completion requires
-both quotas and normalized chute throughput within a one-delivery-step tolerance;
-the meter identifies which chute is over- or under-supplied while the weave is in
-progress.
+The output-balance HUD tracks actual ion entries independently: both chutes target 3
+deliveries across the trials (one each in Level 1, two each in Level 2). Each ion must
+cross the chute opening while moving forward and fit within its opening. Completion
+requires both quotas and normalized chute throughput within tolerance: 25% in Level 1,
+tightening to 15% in Level 2. The meter identifies which chute is over- or under-supplied
+while the weave is in progress.
 
 ## Game systems
 
@@ -49,14 +51,15 @@ level, input, ion, field, collision, HUD, renderer, and animation-loop systems. 
 two field nodes has four independently switchable alternating poles and an adjustable
 strength. Ions have bounded drift and field-driven motion, damping, a capped motion trail,
 and guarded traveling/delivered/lost lifecycle states; only one ion can be active at a time.
-Ions now follow the drawn winding tube from its source to the quadrupole, where chamber
-and chute-fork walls are checked before either output is scored. Escapes display a red impact
-marker and a specific loss message. The `LoomGame.getSnapshot()` browser API provides a
-read-only view of the current state, node settings, active ion properties, and loss feedback.
+Ions follow the level-specific drawn winding tube from its source to the quadrupole, where
+chamber and chute-fork walls are checked before either output is scored. Escapes display a
+red impact marker and a specific loss message. The `LoomGame.getSnapshot()` browser API
+provides a read-only view of the current state, node settings, active ion properties, and
+loss feedback.
 
 Scoring records each ion's launch, accurate focus, delivery, escape, and loss once. A focused
 ion earns 100–150 points based on alignment, a successful delivery earns 300, and an escape
 loses 100 points (other losses subtract 50; score never drops below zero). HUD accuracy is
-focused ions divided by launches; delivered progress tracks all four level objectives.
+focused ions divided by launches; delivered progress tracks all six level objectives.
 Output chute counts are separate from level scoring and are incremented only when an ion
 actually crosses a chute opening.

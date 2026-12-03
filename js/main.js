@@ -50,19 +50,7 @@ const Settings = Object.freeze({
   defaultFieldPolarity: -1,
 });
 
-const TubeRoute = (() => {
-  const start = Object.freeze({ x: 131, y: 402 });
-  const commands = [
-    { type: "curve", values: [95, 402, 95, 360, 132, 360] },
-    { type: "curve", values: [169, 360, 169, 402, 132, 402] },
-    { type: "curve", values: [104, 402, 105, 375, 132, 375] },
-    { type: "curve", values: [157, 375, 158, 397, 137, 397] },
-    { type: "line", values: [236, 397] },
-    { type: "curve", values: [251, 397, 254, 411, 266, 411] },
-    { type: "line", values: [671, 411] },
-    { type: "curve", values: [688, 411, 692, 397, 692, 380] },
-    { type: "line", values: [692, 304] },
-  ];
+function createTubeRoute(start, commands) {
   const points = [start];
   const distances = [0];
   let current = start;
@@ -247,7 +235,43 @@ const TubeRoute = (() => {
     collisionReason,
     trace,
   });
-})();
+}
+
+const tubeStart = Object.freeze({ x: 131, y: 402 });
+const TubeRoute = createTubeRoute(tubeStart, [
+  { type: "curve", values: [95, 402, 95, 360, 132, 360] },
+  { type: "curve", values: [169, 360, 169, 402, 132, 402] },
+  { type: "curve", values: [104, 402, 105, 375, 132, 375] },
+  { type: "curve", values: [157, 375, 158, 397, 137, 397] },
+  { type: "line", values: [236, 397] },
+  { type: "curve", values: [251, 397, 254, 411, 266, 411] },
+  { type: "line", values: [671, 411] },
+  { type: "curve", values: [688, 411, 692, 397, 692, 380] },
+  { type: "line", values: [692, 304] },
+]);
+
+const AdvancedTubeRoute = createTubeRoute(tubeStart, [
+  { type: "curve", values: [95, 402, 95, 360, 132, 360] },
+  { type: "curve", values: [169, 360, 169, 402, 132, 402] },
+  { type: "curve", values: [104, 402, 105, 375, 132, 375] },
+  { type: "curve", values: [157, 375, 158, 397, 137, 397] },
+  { type: "line", values: [236, 397] },
+  { type: "curve", values: [251, 397, 254, 383, 270, 383] },
+  { type: "curve", values: [287, 383, 290, 415, 307, 415] },
+  { type: "curve", values: [324, 415, 327, 383, 344, 383] },
+  { type: "curve", values: [361, 383, 364, 415, 381, 415] },
+  { type: "curve", values: [398, 415, 401, 383, 418, 383] },
+  { type: "curve", values: [435, 383, 438, 415, 455, 415] },
+  { type: "curve", values: [472, 415, 475, 383, 492, 383] },
+  { type: "curve", values: [509, 383, 512, 397, 528, 397] },
+  { type: "line", values: [671, 397] },
+  { type: "curve", values: [688, 397, 692, 383, 692, 366] },
+  { type: "line", values: [692, 304] },
+]);
+
+function activeTubeRoute() {
+  return Levels.current.route === "advanced" ? AdvancedTubeRoute : TubeRoute;
+}
 
 function roundedRect(x, y, width, height, radius, fill, stroke) {
   context.beginPath();
@@ -570,7 +594,11 @@ function drawIonSystem() {
   context.save();
   context.shadowColor = "rgb(113 231 225 / 55%)";
   context.shadowBlur = 12;
-  drawGlassTube(TubeRoute.trace, "#49c8c0");
+  const tubeRoute = activeTubeRoute();
+  drawGlassTube(
+    tubeRoute.trace,
+    tubeRoute === AdvancedTubeRoute ? "#a98de8" : "#49c8c0",
+  );
   context.restore();
 
   context.fillStyle = "#a9f6e8";
@@ -822,14 +850,20 @@ const Levels = (() => {
     Object.freeze({
       name: "First Selvedge",
       deliveries: Object.freeze(["A", "B"]),
+      route: "intro",
+      launchDelay: Settings.ionLaunchDelay,
+      balanceTolerance: 0.25,
       instructions: "INTRO · GUIDE ONE ION INTO EACH CHUTE",
       launchX: TubeRoute.start.x,
       launchY: TubeRoute.start.y,
     }),
     Object.freeze({
       name: "Twin Current",
-      deliveries: Object.freeze(["A", "B"]),
-      instructions: "TWIN CURRENT · KEEP BOTH CHUTE OUTPUTS BALANCED",
+      deliveries: Object.freeze(["A", "B", "A", "B"]),
+      route: "advanced",
+      launchDelay: 0.45,
+      balanceTolerance: 0.15,
+      instructions: "ADVANCED · BOTH NODES · TWO PER CHUTE · 15% BALANCE",
       launchX: TubeRoute.start.x,
       launchY: TubeRoute.start.y,
     }),
@@ -846,6 +880,9 @@ const Levels = (() => {
         deliveryNumber: deliveryIndex + 1,
         deliveryCount: level.deliveries.length,
         instructions: level.instructions,
+        route: level.route,
+        launchDelay: level.launchDelay,
+        balanceTolerance: level.balanceTolerance,
         launchX: level.launchX,
         launchY: level.launchY,
       };
@@ -888,8 +925,11 @@ const Levels = (() => {
 
 const OutputBalance = (() => {
   const targets = Levels.deliveryTargets;
-  const balanceTolerance = 1 / Levels.totalDeliveries;
   const counts = { A: 0, B: 0 };
+
+  function currentTolerance() {
+    return Levels.current.balanceTolerance;
+  }
 
   function progressFor(chute) {
     return targets[chute] === 0 ? 1 : counts[chute] / targets[chute];
@@ -897,7 +937,7 @@ const OutputBalance = (() => {
 
   function isBalanced() {
     return counts.A + counts.B > 0
-      && Math.abs(progressFor("A") - progressFor("B")) <= balanceTolerance;
+      && Math.abs(progressFor("A") - progressFor("B")) <= currentTolerance();
   }
 
   function isComplete() {
@@ -923,10 +963,10 @@ const OutputBalance = (() => {
       return counts.A < targets.A ? "B OVER · A UNDER" : "B OVER-SUPPLIED";
     }
     const difference = progressFor("A") - progressFor("B");
-    if (difference > balanceTolerance) {
+    if (difference > currentTolerance()) {
       return "A OVER · B UNDER";
     }
-    if (difference < -balanceTolerance) {
+    if (difference < -currentTolerance()) {
       return "B OVER · A UNDER";
     }
     return "TARGETS PENDING";
@@ -941,7 +981,7 @@ const OutputBalance = (() => {
           A: progressFor("A"),
           B: progressFor("B"),
         }),
-        balanceTolerance,
+        balanceTolerance: currentTolerance(),
         balanced: isBalanced(),
         complete: isComplete(),
         status: status(),
@@ -1335,7 +1375,7 @@ const CollisionHandling = {
       return "complete";
     }
 
-    const tubeCollision = TubeRoute.collisionReason(ion, previousPosition);
+    const tubeCollision = activeTubeRoute().collisionReason(ion, previousPosition);
     if (tubeCollision) {
       return this.lose(ion, tubeCollision);
     }
@@ -1386,21 +1426,22 @@ const Ions = (() => {
   function updateMotion(ion, deltaTime) {
     const damping = Math.exp(-Settings.ionDamping * deltaTime);
     if (ion.inWindingTube) {
+      const tubeRoute = activeTubeRoute();
       ion.speed = Math.max(
         Settings.ionMinimumDrift,
         Math.min(Settings.ionSpeed, ion.speed * damping),
       );
       ion.routeDistance = Math.min(
-        TubeRoute.length,
+        tubeRoute.length,
         ion.routeDistance + ion.speed * deltaTime,
       );
-      const position = TubeRoute.positionAt(ion.routeDistance);
+      const position = tubeRoute.positionAt(ion.routeDistance);
       ion.x = position.x;
       ion.y = position.y;
       ion.vx = position.tangentX * ion.speed;
       ion.vy = position.tangentY * ion.speed;
 
-      if (ion.routeDistance >= TubeRoute.length) {
+      if (ion.routeDistance >= tubeRoute.length) {
         ion.inWindingTube = false;
         ion.vx = ion.speed;
         ion.vy = 0;
@@ -1441,7 +1482,7 @@ const Ions = (() => {
     },
     queueLaunch() {
       active = [];
-      launchDelay = Settings.ionLaunchDelay;
+      launchDelay = Levels.current.launchDelay;
       impact = null;
       lossReason = null;
     },
@@ -1506,7 +1547,7 @@ const Ions = (() => {
         return result === "active";
       });
       if (queueNextIon) {
-        launchDelay = Settings.ionLaunchDelay;
+        launchDelay = Levels.current.launchDelay;
       }
       if (active.length === 0 && launchDelay > 0) {
         launchDelay = Math.max(0, launchDelay - step);
@@ -1881,6 +1922,8 @@ const Game = (() => {
       deliveryNumber: Levels.current.deliveryNumber,
       deliveryCount: Levels.current.deliveryCount,
       instructions: Levels.current.instructions,
+      tubeRoute: Levels.current.route,
+      tubeRouteLength: activeTubeRoute().length,
       hasNextLevel: Levels.hasNextLevel,
       activeNode: QuadrupoleFields.activeNode,
       nodes: QuadrupoleFields.allNodes,
