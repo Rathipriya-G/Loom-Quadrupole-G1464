@@ -24,6 +24,7 @@ body {
 
 .game-shell {
   width: min(100%, 960px);
+  min-width: 0;
 }
 
 .game-header {
@@ -46,6 +47,7 @@ h1 {
 }
 
 .game-container {
+  position: relative;
   overflow: hidden;
   width: 100%;
   aspect-ratio: 16 / 9;
@@ -60,4 +62,375 @@ h1 {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+#game-canvas:focus-visible {
+  outline: 3px solid #8ad8d0;
+  outline-offset: -5px;
+}
+
+.title-screen[hidden],
+.controls-panel[hidden] {
+  display: none;
+}
+
+.title-screen {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: clamp(0.5rem, 2vw, 1.25rem);
+  background: rgb(9 15 23 / 66%);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+
+.title-panel {
+  width: min(100%, 780px);
+  max-height: 100%;
+  overflow: auto;
+  padding: clamp(0.85rem, 2.7vw, 1.65rem);
+  border: 1px solid rgb(213 173 119 / 78%);
+  border-radius: 1rem;
+  background:
+    radial-gradient(ellipse at 2% 0%, rgb(85 134 139 / 20%), transparent 48%),
+    linear-gradient(135deg, rgb(29 41 54 / 98%), rgb(17 25 36 / 98%));
+  box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 48%), inset 0 1px rgb(255 255 255 / 6%);
+}
+
+.title-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(220px, 0.9fr);
+  gap: clamp(1rem, 3vw, 2rem);
+  align-items: center;
+}
+
+.title-copy {
+  min-width: 0;
+}
+
+.title-eyebrow {
+  margin: 0 0 0.5rem;
+  color: #8bd6cd;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+}
+
+.title-eyebrow span,
+.title-hint span {
+  color: #d7ad72;
+}
+
+.title-copy h2 {
+  margin: 0;
+  color: #f0d7ae;
+  font-size: clamp(1.45rem, 3.2vw, 2.25rem);
+  line-height: 1.05;
+}
+
+.title-description {
+  max-width: 27rem;
+  margin: 0.75rem 0 1rem;
+  color: #c4d0d2;
+  font-size: clamp(0.74rem, 1.25vw, 0.88rem);
+  line-height: 1.55;
+}
+
+.description-compact {
+  display: none;
+}
+
+.title-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.button {
+  min-height: 2.4rem;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid #586674;
+  border-radius: 0.55rem;
+  background: #293744;
+  color: #e7eee9;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.button:hover {
+  border-color: #9dcac2;
+  background: #344956;
+}
+
+.button:active {
+  transform: translateY(1px);
+}
+
+.button:focus-visible {
+  outline: 3px solid #8ad8d0;
+  outline-offset: 3px;
+}
+
+.button-primary {
+  border-color: #e8c17d;
+  background: linear-gradient(180deg, #d6a861, #a8733e);
+  color: #1d2630;
+}
+
+.button-primary:hover {
+  border-color: #ffdfa1;
+  background: linear-gradient(180deg, #eac57c, #bb8349);
+}
+
+.button-sound[aria-pressed="true"] {
+  border-color: #7bc9bd;
+  color: #a9eee0;
+}
+
+.title-hint {
+  margin: 0.65rem 0 0;
+  color: #82949e;
+  font-size: 0.65rem;
+}
+
+.level-intro h3,
+.controls-header h3 {
+  margin: 0;
+  color: #e8d1ad;
+  font-size: 0.88rem;
+}
+
+.level-list {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.level-card {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: start;
+  padding: 0.65rem;
+  border: 1px solid rgb(122 146 154 / 34%);
+  border-radius: 0.65rem;
+  background: rgb(8 16 24 / 42%);
+}
+
+.level-number {
+  display: grid;
+  width: 1.8rem;
+  height: 1.8rem;
+  place-items: center;
+  border-radius: 0.45rem;
+  background: rgb(211 162 95 / 18%);
+  color: #efc982;
+  font-size: 0.67rem;
+  font-weight: 800;
+}
+
+.level-number-alt {
+  background: rgb(96 187 183 / 16%);
+  color: #8ad8d0;
+}
+
+.level-card h4 {
+  margin: 0;
+  color: #e7eee9;
+  font-size: 0.75rem;
+}
+
+.level-card p {
+  margin: 0.2rem 0 0;
+  color: #9eafb4;
+  font-size: 0.66rem;
+  line-height: 1.4;
+}
+
+.controls-panel {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.controls-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.controls-header .title-eyebrow {
+  margin-bottom: 0.25rem;
+}
+
+.controls-header h3 {
+  font-size: clamp(1.1rem, 2.4vw, 1.5rem);
+}
+
+.close-button {
+  width: 2.4rem;
+  padding: 0;
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.controls-explanation {
+  margin: 0.9rem 0;
+  color: #c4d0d2;
+  font-size: 0.78rem;
+  line-height: 1.55;
+}
+
+.controls-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0 0 1rem;
+}
+
+.controls-list div {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 0.6rem;
+  padding: 0.38rem 0;
+  border-bottom: 1px solid rgb(130 151 158 / 18%);
+  font-size: 0.72rem;
+}
+
+.controls-list dt {
+  color: #f0cd8b;
+  font-weight: 750;
+}
+
+.controls-list dd {
+  margin: 0;
+  color: #c2d0d1;
+}
+
+.controls-back {
+  min-width: 8rem;
+}
+
+@media (max-width: 700px) {
+  .game-container {
+    min-height: 280px;
+  }
+
+  .title-screen {
+    place-items: center;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .title-panel {
+    width: min(100%, 540px);
+    margin: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .title-layout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+    align-items: start;
+  }
+
+  .title-copy {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .title-eyebrow {
+    order: 0;
+  }
+
+  .title-copy h2 {
+    order: 1;
+  }
+
+  .title-actions {
+    order: 2;
+    margin-top: 0.55rem;
+  }
+
+  .title-description {
+    order: 3;
+    margin: 0.55rem 0 0;
+    font-size: 0.66rem;
+    line-height: 1.38;
+  }
+
+  .title-hint {
+    order: 4;
+  }
+
+  .level-intro h3 {
+    font-size: 0.78rem;
+  }
+
+  .level-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+    margin-top: 0.4rem;
+  }
+
+  .level-card {
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    gap: 0.4rem;
+    padding: 0.45rem;
+  }
+
+  .level-number {
+    width: 1.4rem;
+    height: 1.4rem;
+  }
+
+  .level-card p {
+    font-size: 0.61rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .title-copy h2 {
+    font-size: 1.25rem;
+  }
+
+  .title-hint {
+    display: none;
+  }
+
+  .description-full {
+    display: none;
+  }
+
+  .description-compact {
+    display: inline;
+  }
+
+  .title-actions {
+    gap: 0.35rem;
+  }
+
+  .button {
+    min-height: 2.15rem;
+    padding: 0.4rem 0.6rem;
+    font-size: 0.68rem;
+  }
+
+  .controls-list div {
+    grid-template-columns: 5.7rem minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
 }

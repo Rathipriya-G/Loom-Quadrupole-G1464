@@ -568,20 +568,54 @@ const GameState = (() => {
 const Levels = (() => {
   const levels = [
     Object.freeze({
-      name: "First selvedge",
-      targetChute: "A",
+      name: "First Selvedge",
+      deliveries: Object.freeze(["A"]),
+      launchX: 682,
+      launchY: 302,
+    }),
+    Object.freeze({
+      name: "Twin Current",
+      deliveries: Object.freeze(["A", "B"]),
       launchX: 682,
       launchY: 302,
     }),
   ];
   let index = 0;
+  let deliveryIndex = 0;
 
   return {
     get current() {
-      return levels[index];
+      const level = levels[index];
+      return {
+        name: level.name,
+        targetChute: level.deliveries[deliveryIndex],
+        deliveryNumber: deliveryIndex + 1,
+        deliveryCount: level.deliveries.length,
+        launchX: level.launchX,
+        launchY: level.launchY,
+      };
+    },
+    get hasNextLevel() {
+      return index < levels.length - 1;
+    },
+    advanceDelivery() {
+      if (deliveryIndex >= levels[index].deliveries.length - 1) {
+        return false;
+      }
+      deliveryIndex += 1;
+      return true;
+    },
+    advanceLevel() {
+      if (index >= levels.length - 1) {
+        return false;
+      }
+      index += 1;
+      deliveryIndex = 0;
+      return true;
     },
     reset() {
       index = 0;
+      deliveryIndex = 0;
     },
   };
 })();
@@ -610,28 +644,106 @@ const QuadrupoleFields = (() => {
   };
 })();
 
+const Sound = (() => {
+  const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+  let audioContext = null;
+  let enabled = false;
+  let failed = false;
+
+  function play(kind) {
+    if (!enabled || !AudioContextConstructor) {
+      return;
+    }
+
+    if (!audioContext) {
+      audioContext = new AudioContextConstructor();
+    }
+
+    const frequency = {
+      toggle: 660,
+      delivery: 520,
+      won: 780,
+      lost: 190,
+    }[kind] || 440;
+
+    audioContext.resume().then(() => {
+      if (!enabled) {
+        return;
+      }
+      const now = audioContext.currentTime;
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(frequency, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.035, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+      oscillator.connect(gain);
+      gain.connect(audioContext.destination);
+      oscillator.start(now);
+      oscillator.stop(now + 0.18);
+    }).catch((error) => {
+      enabled = false;
+      failed = true;
+      GameUI.render();
+      console.error("Unable to enable game sound.", error);
+    });
+  }
+
+  return {
+    get enabled() {
+      return enabled;
+    },
+    get available() {
+      return Boolean(AudioContextConstructor) && !failed;
+    },
+    toggle() {
+      if (!this.available) {
+        return enabled;
+      }
+      enabled = !enabled;
+      if (enabled) {
+        play("toggle");
+      }
+      return enabled;
+    },
+    play,
+  };
+})();
+
 const CollisionHandling = {
   resolveIon(ion) {
     if (ion.x >= Settings.chuteEntryX) {
       const chute = Object.entries(Settings.chuteBounds).find(
         ([, bounds]) => ion.y >= bounds.min && ion.y <= bounds.max,
       );
-      const outcome = chute && chute[0] === Levels.current.targetChute ? "won" : "lost";
-      GameState.transition(outcome);
-      return true;
+      if (!chute || chute[0] !== Levels.current.targetChute) {
+        GameState.transition("lost");
+        Sound.play("lost");
+        return "complete";
+      }
+      if (Levels.advanceDelivery()) {
+        Sound.play("delivery");
+        return "advance";
+      }
+      GameState.transition("won");
+      Sound.play("won");
+      return "complete";
     }
 
     if (ion.x > scene.width - ion.radius || ion.y < 205 || ion.y > 408) {
       GameState.transition("lost");
-      return true;
+      Sound.play("lost");
+      return "complete";
     }
 
-    return false;
+    return "active";
   },
 };
 
 const Ions = (() => {
   let active = [];
+  let launchDelay = 0;
 
   return {
     get active() {
@@ -639,6 +751,7 @@ const Ions = (() => {
     },
     launch() {
       const level = Levels.current;
+      launchDelay = 0;
       active = [{
         x: level.launchX,
         y: level.launchY,
@@ -652,12 +765,24 @@ const Ions = (() => {
         return;
       }
 
+      let queueNextIon = false;
       active = active.filter((ion) => {
         ion.vy += QuadrupoleFields.accelerationFor(ion) * deltaTime;
         ion.x += ion.vx * deltaTime;
         ion.y += ion.vy * deltaTime;
-        return !CollisionHandling.resolveIon(ion);
+        const result = CollisionHandling.resolveIon(ion);
+        queueNextIon = queueNextIon || result === "advance";
+        return result === "active";
       });
+      if (queueNextIon) {
+        launchDelay = 0.8;
+      }
+      if (active.length === 0 && launchDelay > 0) {
+        launchDelay = Math.max(0, launchDelay - deltaTime);
+        if (launchDelay === 0 && GameState.current === "playing") {
+          this.launch();
+        }
+      }
     },
     render() {
       for (const ion of active) {
@@ -679,6 +804,7 @@ const Ions = (() => {
     },
     reset() {
       active = [];
+      launchDelay = 0;
     },
   };
 })();
@@ -699,15 +825,25 @@ const HUD = {
     context.fillText(`${isUp ? "↑" : "↓"}  CHUTE ${isUp ? "A" : "B"}`, 472, 26);
 
     if (state === "playing") {
-      roundedRect(363, 478, 234, 28, 6, "rgb(23 31 42 / 90%)", "#4d6067");
+      const level = Levels.current;
+      roundedRect(265, 478, 430, 28, 6, "rgb(23 31 42 / 90%)", "#4d6067");
       context.fillStyle = "#dce6df";
-      context.font = "600 9px system-ui, sans-serif";
+      context.font = "600 8px system-ui, sans-serif";
       context.textAlign = "center";
-      context.fillText("↑ / ↓  TUNE FIELD     ESC  PAUSE", 480, 492);
+      context.fillText(
+        `${level.name.toUpperCase()}  ·  ION ${level.deliveryNumber}/${level.deliveryCount}` +
+          ` → CHUTE ${level.targetChute}  ·  ↑ / ↓ OR CLICK POLES`,
+        480,
+        492,
+      );
       return;
     }
 
-    if (state === "title" || state === "paused" || state === "won" || state === "lost") {
+    if (state === "title") {
+      return;
+    }
+
+    if (state === "paused" || state === "won" || state === "lost") {
       const panel = context.createLinearGradient(0, 220, 0, 340);
       panel.addColorStop(0, "rgb(24 34 46 / 96%)");
       panel.addColorStop(1, "rgb(15 23 33 / 97%)");
@@ -718,9 +854,8 @@ const HUD = {
       context.font = "700 10px system-ui, sans-serif";
 
       const heading = {
-        title: "THE LOOM IS IDLE",
         paused: "WEAVE PAUSED",
-        won: "ION ROUTED",
+        won: Levels.hasNextLevel ? "FIRST SELVEDGE SECURED" : "TWIN CURRENT COMPLETE",
         lost: "ION MISROUTED",
       }[state];
       context.fillText(heading, 480, 247);
@@ -728,7 +863,9 @@ const HUD = {
       context.font = "500 12px system-ui, sans-serif";
       context.fillText(
         state === "won"
-          ? "Clean passage — the ion reached its target chute."
+          ? Levels.hasNextLevel
+            ? "First Selvedge complete. Twin Current awaits."
+            : "Both output chutes balanced. Beautifully woven."
           : state === "lost"
             ? "The ion missed its target. Reset and tune the field."
             : state === "paused"
@@ -742,9 +879,11 @@ const HUD = {
       context.fillText(
         state === "paused"
           ? "ENTER  RESUME     R  RESET"
-          : state === "won" || state === "lost"
-            ? "ENTER  WEAVE AGAIN     R  RESET"
-            : "ENTER  BEGIN     ↑ / ↓  FIELD",
+          : state === "won"
+            ? Levels.hasNextLevel
+              ? "ENTER  NEXT LEVEL"
+              : "ENTER  WEAVE AGAIN"
+            : "ENTER  RETRY     R  RESET",
         480,
         304,
       );
@@ -775,6 +914,7 @@ const Renderer = (() => {
   }
 
   function render() {
+    GameUI.render();
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.fillStyle = "#171e2a";
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -806,11 +946,19 @@ const Game = (() => {
   let initialized = false;
 
   function start() {
+    if (GameState.current === "won" && Levels.advanceLevel()) {
+      if (GameState.transition("playing")) {
+        Ions.launch();
+        Sound.play("toggle");
+      }
+      return;
+    }
     if (GameState.current === "won" || GameState.current === "lost") {
       reset();
     }
     if (GameState.transition("playing")) {
       Ions.launch();
+      Sound.play("toggle");
     }
   }
 
@@ -835,6 +983,7 @@ const Game = (() => {
     }
     initialized = true;
     reset();
+    GameUI.initialize();
     Input.initialize();
     resizeObserver.observe(container);
     GameLoop.start();
@@ -846,8 +995,12 @@ const Game = (() => {
       elapsed: GameState.elapsed,
       level: Levels.current.name,
       targetChute: Levels.current.targetChute,
+      deliveryNumber: Levels.current.deliveryNumber,
+      deliveryCount: Levels.current.deliveryCount,
+      hasNextLevel: Levels.hasNextLevel,
       fieldPolarity: QuadrupoleFields.polarity,
       activeIons: Ions.active.length,
+      soundEnabled: Sound.enabled,
     });
   }
 
@@ -858,6 +1011,13 @@ const Input = (() => {
   let initialized = false;
 
   function onKeyDown(event) {
+    if (GameUI.handleKeyDown(event)) {
+      return;
+    }
+    if (event.target instanceof Element && event.target.closest("button, [role='dialog']")) {
+      return;
+    }
+
     if (["ArrowUp", "ArrowDown", "Enter", " "].includes(event.key)) {
       event.preventDefault();
     }
@@ -885,11 +1045,21 @@ const Input = (() => {
     }
   }
 
-  function onCanvasClick() {
+  function onCanvasClick(event) {
     if (GameState.current === "title") {
       Game.start();
     } else if (GameState.current === "paused") {
       Game.resume();
+    } else if (GameState.current === "playing") {
+      const bounds = container.getBoundingClientRect();
+      const scale = Math.min(bounds.width / scene.width, bounds.height / scene.height);
+      const offsetX = (bounds.width - scene.width * scale) / 2;
+      const offsetY = (bounds.height - scene.height * scale) / 2;
+      const x = (event.clientX - bounds.left - offsetX) / scale;
+      const y = (event.clientY - bounds.top - offsetY) / scale;
+      if (x >= 687 && x <= 828 && y >= 229 && y <= 375) {
+        QuadrupoleFields.setDirection(y < 302 ? -1 : 1);
+      }
     }
   }
 
@@ -949,6 +1119,102 @@ const GameLoop = (() => {
       frameHandle = null;
       previousTimestamp = null;
     },
+  };
+})();
+
+const GameUI = (() => {
+  const titleScreen = document.querySelector("#title-screen");
+  const titleContent = document.querySelector("#title-content");
+  const controlsPanel = document.querySelector("#controls-panel");
+  const playButton = document.querySelector("#play-button");
+  const controlsButton = document.querySelector("#controls-button");
+  const soundButton = document.querySelector("#sound-button");
+  const closeControlsButton = document.querySelector("#close-controls-button");
+  const backButton = document.querySelector("#back-button");
+  let controlsOpen = false;
+  let initialized = false;
+
+  function closeControls() {
+    controlsOpen = false;
+    render();
+    controlsButton.focus();
+  }
+
+  function handleKeyDown(event) {
+    if (!controlsOpen) {
+      return false;
+    }
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeControls();
+      return true;
+    }
+
+    if (event.key === "Tab") {
+      const focusable = Array.from(
+        controlsPanel.querySelectorAll("button:not(:disabled)"),
+      );
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    return true;
+  }
+
+  function render() {
+    const showTitle = GameState.current === "title";
+    const enteringTitle = showTitle && titleScreen.hidden;
+    if (!showTitle) {
+      controlsOpen = false;
+    }
+    if (!showTitle && !titleScreen.hidden && titleScreen.contains(document.activeElement)) {
+      canvas.focus({ preventScroll: true });
+    }
+    titleScreen.hidden = !showTitle;
+    titleContent.hidden = !showTitle || controlsOpen;
+    controlsPanel.hidden = !showTitle || !controlsOpen;
+    if (enteringTitle) {
+      playButton.focus({ preventScroll: true });
+    }
+    soundButton.disabled = !Sound.available;
+    soundButton.textContent = Sound.available
+      ? `Sound: ${Sound.enabled ? "On" : "Off"}`
+      : "Sound unavailable";
+    soundButton.setAttribute("aria-pressed", String(Sound.enabled));
+  }
+
+  return {
+    initialize() {
+      if (initialized) {
+        return;
+      }
+      initialized = true;
+      playButton.addEventListener("click", () => {
+        Game.start();
+        render();
+      });
+      controlsButton.addEventListener("click", () => {
+        controlsOpen = true;
+        render();
+        closeControlsButton.focus();
+      });
+      soundButton.addEventListener("click", () => {
+        Sound.toggle();
+        render();
+      });
+      closeControlsButton.addEventListener("click", closeControls);
+      backButton.addEventListener("click", closeControls);
+      render();
+    },
+    handleKeyDown,
+    render,
   };
 })();
 

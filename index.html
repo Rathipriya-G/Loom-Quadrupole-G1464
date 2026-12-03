@@ -16,9 +16,80 @@
         <h1>Loom Quadrupole</h1>
       </header>
       <section class="game-container" aria-label="Game area">
-        <canvas id="game-canvas" aria-label="Loom Quadrupole game canvas">
+        <canvas id="game-canvas" tabindex="-1" aria-label="Loom Quadrupole game canvas">
           Your browser does not support HTML canvas.
         </canvas>
+        <div class="title-screen" id="title-screen" aria-labelledby="title-screen-heading">
+          <div class="title-panel">
+            <div class="title-layout" id="title-content">
+              <div class="title-copy">
+                <p class="title-eyebrow">ION WEAVE LAB <span>·</span> G1464</p>
+                <h2 id="title-screen-heading">Loom Quadrupole</h2>
+                <p class="title-description">
+                  <span class="description-full">
+                    Tune alternating four-pole fields to focus ions through a winding tube
+                    and guide them cleanly into the output chutes.
+                  </span>
+                  <span class="description-compact">
+                    Alternating poles focus ions through the winding tube; guide them into both chutes.
+                  </span>
+                </p>
+                <div class="title-actions" aria-label="Title screen options">
+                  <button class="button button-primary" id="play-button" type="button">Play</button>
+                  <button class="button" id="controls-button" type="button">Controls</button>
+                  <button class="button button-sound" id="sound-button" type="button"
+                    aria-pressed="false">Sound: Off</button>
+                </div>
+                <p class="title-hint">Press Enter to play <span>·</span> Tab to explore options</p>
+              </div>
+              <section class="level-intro" aria-labelledby="levels-heading">
+                <h3 id="levels-heading">Two woven trials</h3>
+                <ol class="level-list">
+                  <li class="level-card">
+                    <span class="level-number">01</span>
+                    <div>
+                      <h4>First Selvedge</h4>
+                      <p>Focus one ion and thread the upper A chute.</p>
+                    </div>
+                  </li>
+                  <li class="level-card">
+                    <span class="level-number level-number-alt">02</span>
+                    <div>
+                      <h4>Twin Current</h4>
+                      <p>Balance two ions through A, then the lower B chute.</p>
+                    </div>
+                  </li>
+                </ol>
+              </section>
+            </div>
+            <section class="controls-panel" id="controls-panel" role="dialog"
+              aria-modal="true" aria-labelledby="controls-heading" hidden>
+              <div class="controls-header">
+                <div>
+                  <p class="title-eyebrow">FIELD GUIDE</p>
+                  <h3 id="controls-heading">Controls &amp; objectives</h3>
+                </div>
+                <button class="button close-button" id="close-controls-button" type="button"
+                  aria-label="Close controls">×</button>
+              </div>
+              <p class="controls-explanation">
+                Four magnetic poles alternate polarity to focus each ion along the winding
+                tube. Tune the field as the ion enters the quadrupole, then balance its
+                deflection into the correct output chute.
+              </p>
+              <dl class="controls-list">
+                <div><dt>↑ / ↓</dt><dd>Set the field toward chute A / B</dd></div>
+                <div><dt>Mouse</dt><dd>Click the upper or lower pole to tune</dd></div>
+                <div><dt>Enter / Space</dt><dd>Play, resume, or continue</dd></div>
+                <div><dt>Esc / P</dt><dd>Pause or resume the weave</dd></div>
+                <div><dt>R</dt><dd>Reset to the title screen</dd></div>
+              </dl>
+              <button class="button button-primary controls-back" id="back-button" type="button">
+                Back to title
+              </button>
+            </section>
+          </div>
+        </div>
       </section>
     </main>
   </body>
