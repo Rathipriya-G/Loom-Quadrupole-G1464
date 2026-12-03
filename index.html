@@ -10,11 +10,25 @@
     <script src="js/main.js" defer></script>
   </head>
   <body>
+    <a class="skip-link" href="#game-canvas">Skip to game area</a>
     <main class="game-shell">
       <header class="game-header">
-        <p class="game-label">G1464</p>
-        <h1>Loom Quadrupole</h1>
+        <div>
+          <p class="game-label">G1464</p>
+          <h1>Loom Quadrupole</h1>
+        </div>
+        <div class="game-toolbar" role="toolbar" aria-label="Game utilities">
+          <button class="button toolbar-button" id="pause-button" type="button"
+            aria-pressed="false" hidden>Pause</button>
+          <button class="button toolbar-button button-sound" id="header-sound-button"
+            type="button" aria-pressed="false">Sound: Off</button>
+          <button class="button toolbar-button" id="help-button" type="button"
+            aria-haspopup="dialog" aria-expanded="false" aria-controls="controls-panel">
+            Help (H)
+          </button>
+        </div>
       </header>
+      <p class="sr-only" id="a11y-announcer" role="status" aria-live="polite" aria-atomic="true"></p>
       <section class="game-status-hud" id="game-status-hud" aria-label="Game status" hidden>
         <div class="game-status-topline">
           <strong id="hud-level">LEVEL 1 · FIRST SELVEDGE</strong>
@@ -54,8 +68,8 @@
         <p class="game-status-feedback" id="hud-feedback" role="status" aria-live="polite"></p>
         <p class="game-status-controls" id="hud-controls">1/2 NODES · ↑/↓ FIELD · +/- POWER · WASD POLES · ESC PAUSE · R RESTART · T TITLE</p>
       </section>
-      <section class="game-container" aria-label="Game area">
-        <canvas id="game-canvas" tabindex="-1" aria-label="Loom Quadrupole game canvas">
+      <section class="game-container" role="region" aria-label="Loom Quadrupole game area">
+        <canvas id="game-canvas" tabindex="0" aria-label="Loom Quadrupole game canvas">
           Your browser does not support HTML canvas.
         </canvas>
         <details class="touch-controls" id="touch-controls" aria-label="Touch field controls" hidden>
@@ -137,39 +151,44 @@
                 </ol>
               </section>
             </div>
-            <section class="controls-panel" id="controls-panel" role="dialog"
-              aria-modal="true" aria-labelledby="controls-heading" hidden>
-              <div class="controls-header">
-                <div>
-                  <p class="title-eyebrow">FIELD GUIDE</p>
-                  <h3 id="controls-heading">Controls &amp; objectives</h3>
-                </div>
-                <button class="button close-button" id="close-controls-button" type="button"
-                  aria-label="Close controls">×</button>
-              </div>
-              <p class="controls-explanation">
-                Each of the two quadrupole nodes has four alternating poles. Select a node,
-                tune its direction and strength, and activate its poles to shape the ion’s
-                path through the winding tube. Coordinate both nodes to balance the two
-                output chutes.
-              </p>
-              <dl class="controls-list">
-                <div><dt>1 / 2</dt><dd>Select Node 1 or Node 2 directly</dd></div>
-                <div><dt>Tab</dt><dd>Advance one node; holding the key does not repeat</dd></div>
-                <div><dt>↑ / ↓</dt><dd>Set the selected node’s field direction</dd></div>
-                <div><dt>+ / −</dt><dd>Adjust selected node strength (65–135%)</dd></div>
-                <div><dt>W / D / S / A</dt><dd>Toggle top / right / bottom / left pole</dd></div>
-                <div><dt>Mouse</dt><dd>Click nodes or poles; click the HUD arrow or strength bar to tune</dd></div>
-                <div><dt>Enter / Space</dt><dd>Play, resume, continue, or retry</dd></div>
-                <div><dt>Esc / P</dt><dd>Pause or resume; Esc returns to title from results</dd></div>
-                <div><dt>R</dt><dd>Restart immediately from the beginning</dd></div>
-                <div><dt>T</dt><dd>Return to the title screen</dd></div>
-              </dl>
-              <button class="button button-primary controls-back" id="back-button" type="button">
-                Back to title
-              </button>
-            </section>
           </div>
+        </div>
+        <div class="help-backdrop" id="help-backdrop" hidden>
+          <section class="controls-panel" id="controls-panel" role="dialog"
+            aria-modal="true" aria-labelledby="controls-heading" aria-describedby="controls-explanation">
+            <div class="controls-header">
+              <div>
+                <p class="title-eyebrow">FIELD GUIDE</p>
+                <h3 id="controls-heading">Controls &amp; objectives</h3>
+              </div>
+              <button class="button close-button" id="close-controls-button" type="button"
+                aria-label="Close help">×</button>
+            </div>
+            <p class="controls-explanation" id="controls-explanation">
+              Each of the two quadrupole nodes has four alternating poles. Select a node,
+              tune its direction and strength, and activate its poles to shape the ion’s
+              path through the winding tube. Gold markers guide toward Chute A (↑ Up);
+              teal markers guide toward Chute B (↓ Down); red-amber threads in Level 2
+              mark warp hazards. All cues are shown visually and in status text.
+            </p>
+            <dl class="controls-list">
+              <div><dt>1 / 2</dt><dd>Select Node 1 or Node 2 directly</dd></div>
+              <div><dt>Tab</dt><dd>Advance one node on canvas; holding does not repeat</dd></div>
+              <div><dt>↑ / ↓</dt><dd>Set selected node direction (Up → A / Down → B)</dd></div>
+              <div><dt>+ / −</dt><dd>Adjust selected node strength (65–135%)</dd></div>
+              <div><dt>W / D / S / A</dt><dd>Toggle top / right / bottom / left pole</dd></div>
+              <div><dt>Mouse</dt><dd>Click nodes or poles; click the HUD arrow or strength bar to tune</dd></div>
+              <div><dt>H / ?</dt><dd>Open or close this help guide without losing progress</dd></div>
+              <div><dt>M</dt><dd>Toggle sound cues on or off</dd></div>
+              <div><dt>Enter / Space</dt><dd>Play, resume, continue, or retry</dd></div>
+              <div><dt>Esc / P</dt><dd>Pause or resume; Esc closes dialogs or returns to title from results</dd></div>
+              <div><dt>R</dt><dd>Restart immediately from the beginning</dd></div>
+              <div><dt>T</dt><dd>Return to the title screen</dd></div>
+            </dl>
+            <button class="button button-primary controls-back" id="back-button" type="button">
+              Back to title
+            </button>
+          </section>
         </div>
       </section>
     </main>

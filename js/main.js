@@ -739,7 +739,7 @@ function drawFieldNode(index) {
   );
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillStyle = selected ? "#ffe09a" : "#a7b5ba";
+  context.fillStyle = selected ? "#ffe09a" : "#c7d3d8";
   context.font = "700 6px system-ui, sans-serif";
   context.fillText(selected ? "SELECTED" : "STANDBY", centerX, 239);
   context.fillStyle = node.direction < 0 ? "#f2c56e" : "#81d6d4";
@@ -757,8 +757,8 @@ function drawFieldNode(index) {
     const positive = QuadrupoleFields.polePolarity(index, pole) > 0;
     const color = positive ? "#d98361" : "#69b9c3";
     const fill = context.createLinearGradient(x, y, x + position.width, y + position.height);
-    fill.addColorStop(0, active ? color : "#58616a");
-    fill.addColorStop(1, active ? "#293643" : "#323a43");
+    fill.addColorStop(0, active ? color : "#49535d");
+    fill.addColorStop(1, active ? "#293643" : "#2d353e");
 
     context.save();
     if (active && selected) {
@@ -772,11 +772,11 @@ function drawFieldNode(index) {
       position.height,
       3,
       fill,
-      active ? "#e5d0aa" : "#66717b",
+      active ? "#e5d0aa" : "#7c8894",
     );
     context.restore();
 
-    context.fillStyle = active ? "#fff0d0" : "#89969c";
+    context.fillStyle = active ? "#fff0d0" : "#dbe4e8";
     context.font = "700 8px system-ui, sans-serif";
     context.textAlign = "center";
     context.textBaseline = "middle";
@@ -1698,6 +1698,10 @@ const QuadrupoleFields = (() => {
         return false;
       }
       if (node.poles[pole] && poleNames.filter((name) => node.poles[name]).length === 1) {
+        HUD.notify(
+          `NODE ${activeNodeIndex + 1} · AT LEAST ONE POLE MUST STAY ON`,
+          "warning",
+        );
         return false;
       }
       node.poles[pole] = !node.poles[pole];
@@ -2160,6 +2164,11 @@ const Ions = (() => {
       Levels.recordLaunch();
       Scoring.recordLaunch(active[0]);
       addTrailPoint(active[0]);
+      HUD.notify(
+        `ION ${level.deliveryNumber}/${level.deliveryCount} LAUNCHED · TARGET CHUTE ${level.targetChute}`,
+        "info",
+        2000,
+      );
       Sound.play("launch");
       return true;
     },
@@ -2287,6 +2296,7 @@ const Ions = (() => {
 })();
 
 const hudFeedback = { message: "", kind: "info", expiresAt: 0 };
+const a11yAnnouncer = document.querySelector("#a11y-announcer");
 const responsiveHud = document.querySelector("#game-status-hud");
 const responsiveHudElements = {
   level: document.querySelector("#hud-level"),
@@ -2318,11 +2328,17 @@ const HUD = {
     hudFeedback.message = message;
     hudFeedback.kind = kind;
     hudFeedback.expiresAt = performance.now() + duration;
+    if (a11yAnnouncer && a11yAnnouncer.textContent !== message) {
+      a11yAnnouncer.textContent = message;
+    }
   },
   reset() {
     hudFeedback.message = "";
     hudFeedback.kind = "info";
     hudFeedback.expiresAt = 0;
+    if (a11yAnnouncer) {
+      a11yAnnouncer.textContent = "";
+    }
   },
   render() {
     const state = GameState.current;
@@ -2345,6 +2361,17 @@ const HUD = {
       "left the loom": "The ion escaped the loom. Restart and tune.",
     }[Ions.lossReason] || "The ion escaped the tube. Restart and tune the field.";
     const compact = Renderer.isCompact();
+    const canvasSummary = `Loom Quadrupole: ${state}, Level ${level.number} ${level.name}, ` +
+      `Score ${scoring.score}, Target Chute ${level.targetChute}, ` +
+      `Chute A ${output.counts.A} of ${output.targets.A}, ` +
+      `Chute B ${output.counts.B} of ${output.targets.B}, ` +
+      `Node ${node.index} ${isUp ? "Up" : "Down"} ${Math.round(node.strength * 100)}%.`;
+    if (canvas.getAttribute("aria-label") !== canvasSummary) {
+      canvas.setAttribute("aria-label", canvasSummary);
+    }
+    const activeFeedback = hudFeedback.message && performance.now() < hudFeedback.expiresAt
+      ? hudFeedback.message
+      : "";
     responsiveHud.hidden = !compact || state === "title";
     if (!responsiveHud.hidden) {
       setHudText(responsiveHudElements.level, `LEVEL ${level.number} · ${level.name.toUpperCase()}`);
@@ -2396,7 +2423,7 @@ const HUD = {
       responsiveHudElements.hazards.dataset.active = String(hazards.active);
       setHudText(
         responsiveHudElements.feedback,
-        hudFeedback.message || (state === "lost"
+        activeFeedback || (state === "lost"
           ? lossMessage
           : state === "won"
             ? "OBJECTIVES COMPLETE · OUTPUT BALANCED"
@@ -2404,7 +2431,13 @@ const HUD = {
               ? "ION MOTION AND GAME TIMER ARE FROZEN"
               : `CURRENT TARGET · CHUTE ${level.targetChute}`),
       );
-      responsiveHudElements.feedback.dataset.kind = hudFeedback.kind;
+      responsiveHudElements.feedback.dataset.kind = activeFeedback
+        ? hudFeedback.kind
+        : state === "lost"
+          ? "error"
+          : state === "won"
+            ? "success"
+            : "info";
       setHudText(
         responsiveHudElements.controls,
         state === "playing"
@@ -2439,11 +2472,11 @@ const HUD = {
         13,
         18,
         3,
-        active ? poleColor : "#414c57",
-        active ? "#f0d7ae" : "#65717b",
+        active ? poleColor : "#35404b",
+        active ? "#f0d7ae" : "#7a8793",
       );
       context.textAlign = "center";
-      context.fillStyle = active ? "#17212b" : "#a5b1b5";
+      context.fillStyle = active ? "#17212b" : "#e4ecee";
       context.font = "700 7px system-ui, sans-serif";
       context.fillText(poleLabels[pole], x + 6.5, 26);
     }
@@ -2758,6 +2791,9 @@ const Game = (() => {
   function returnToTitle() {
     reset();
     GameUI.render();
+    if (a11yAnnouncer) {
+      a11yAnnouncer.textContent = "Returned to title screen.";
+    }
   }
 
   function initialize() {
@@ -2833,22 +2869,28 @@ const Input = (() => {
     if (GameUI.handleKeyDown(event)) {
       return;
     }
-    if (event.target instanceof Element && event.target.closest("button, [role='dialog']")) {
+    if (event.target instanceof Element && event.target.closest("[role='dialog']")) {
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
 
+    const focusedDomControl = event.target instanceof Element
+      && Boolean(event.target.closest("button, summary, a"));
     const key = event.key.toLowerCase();
     const canTuneField = GameState.current === "playing" || GameState.current === "paused";
     const oneShotControl = ["Escape", "Tab", "1", "2", "Enter"].includes(event.key)
       || event.code === "Space"
-      || ["w", "a", "s", "d", "p", "r", "t"].includes(key);
+      || ["w", "a", "s", "d", "m", "p", "r", "t"].includes(key);
     if (event.repeat && oneShotControl) {
-      if (canTuneField && (event.key === "Tab" || event.code === "Space")) {
+      if (!focusedDomControl && canTuneField && (event.key === "Tab" || event.code === "Space")) {
         event.preventDefault();
       }
+      return;
+    }
+
+    if (focusedDomControl && (event.key === "Tab" || event.key === "Enter" || event.code === "Space")) {
       return;
     }
 
@@ -2902,6 +2944,14 @@ const Input = (() => {
       }
       return;
     }
+    if (key === "m") {
+      if (Sound.available) {
+        Sound.toggle();
+        HUD.notify(`SOUND ${Sound.enabled ? "ON" : "OFF"}`, "info", 1800);
+        GameUI.render();
+      }
+      return;
+    }
     if (key === "p") {
       if (GameState.current === "playing") {
         Game.pause();
@@ -2934,6 +2984,9 @@ const Input = (() => {
   }
 
   function onCanvasClick(event) {
+    if (GameUI.isHelpOpen()) {
+      return;
+    }
     if (GameState.current === "title") {
       Game.start();
       return;
@@ -2992,9 +3045,11 @@ const GameLoop = (() => {
       : Math.min((timestamp - previousTimestamp) / 1000, Settings.maxFrameDelta);
     previousTimestamp = timestamp;
 
-    GameState.update(deltaTime);
-    Ions.update(deltaTime);
-    VisualEffects.update(deltaTime);
+    if (!GameUI.isHelpOpen()) {
+      GameState.update(deltaTime);
+      Ions.update(deltaTime);
+      VisualEffects.update(deltaTime);
+    }
     Renderer.render();
 
     if (running) {
@@ -3109,70 +3164,133 @@ const TouchControls = (() => {
 const GameUI = (() => {
   const titleScreen = document.querySelector("#title-screen");
   const titleContent = document.querySelector("#title-content");
+  const helpBackdrop = document.querySelector("#help-backdrop");
   const controlsPanel = document.querySelector("#controls-panel");
   const playButton = document.querySelector("#play-button");
   const controlsButton = document.querySelector("#controls-button");
+  const helpButton = document.querySelector("#help-button");
+  const pauseButton = document.querySelector("#pause-button");
   const soundButton = document.querySelector("#sound-button");
+  const headerSoundButton = document.querySelector("#header-sound-button");
   const closeControlsButton = document.querySelector("#close-controls-button");
   const backButton = document.querySelector("#back-button");
   let controlsOpen = false;
+  let returnFocusTo = null;
   let initialized = false;
 
-  function closeControls() {
-    controlsOpen = false;
+  function openControls(trigger) {
+    if (controlsOpen) {
+      return;
+    }
+    returnFocusTo = trigger instanceof HTMLElement
+      ? trigger
+      : document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    controlsOpen = true;
     render();
-    controlsButton.focus();
+    closeControlsButton.focus({ preventScroll: true });
+  }
+
+  function closeControls() {
+    if (!controlsOpen) {
+      return;
+    }
+    controlsOpen = false;
+    GameLoop.resetClock();
+    render();
+    if (
+      returnFocusTo
+      && returnFocusTo !== document.body
+      && returnFocusTo.isConnected
+      && !returnFocusTo.closest("[hidden]")
+    ) {
+      returnFocusTo.focus({ preventScroll: true });
+    } else if (GameState.current === "title") {
+      controlsButton.focus({ preventScroll: true });
+    } else {
+      canvas.focus({ preventScroll: true });
+    }
+    returnFocusTo = null;
   }
 
   function handleKeyDown(event) {
-    if (!controlsOpen) {
-      return false;
-    }
+    if (controlsOpen) {
+      const key = event.key.toLowerCase();
+      if (event.key === "Escape" || (!event.altKey && !event.ctrlKey && !event.metaKey && (key === "h" || event.key === "?"))) {
+        event.preventDefault();
+        closeControls();
+        return true;
+      }
 
-    if (event.key === "Escape") {
-      event.preventDefault();
-      closeControls();
+      if (event.key === "Tab") {
+        const focusable = Array.from(
+          controlsPanel.querySelectorAll("button:not(:disabled)"),
+        );
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && (document.activeElement === first || !controlsPanel.contains(document.activeElement))) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && (document.activeElement === last || !controlsPanel.contains(document.activeElement))) {
+          event.preventDefault();
+          first.focus();
+        }
+        return true;
+      }
+
+      if ((event.key === "Enter" || event.code === "Space")
+        && !(event.target instanceof Element && controlsPanel.contains(event.target) && event.target.closest("button"))) {
+        event.preventDefault();
+      }
       return true;
     }
 
-    if (event.key === "Tab") {
-      const focusable = Array.from(
-        controlsPanel.querySelectorAll("button:not(:disabled)"),
-      );
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
+    if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.repeat
+      && (event.key.toLowerCase() === "h" || event.key === "?")) {
+      event.preventDefault();
+      openControls(document.activeElement);
+      return true;
     }
-    return true;
+    return false;
   }
 
   function render() {
     TouchControls.render();
     const showTitle = GameState.current === "title";
     const enteringTitle = showTitle && titleScreen.hidden;
-    if (!showTitle) {
-      controlsOpen = false;
-    }
     if (!showTitle && !titleScreen.hidden && titleScreen.contains(document.activeElement)) {
       canvas.focus({ preventScroll: true });
     }
     titleScreen.hidden = !showTitle;
+    titleScreen.setAttribute("aria-hidden", String(controlsOpen));
     titleContent.hidden = !showTitle || controlsOpen;
-    controlsPanel.hidden = !showTitle || !controlsOpen;
-    if (enteringTitle) {
+    helpBackdrop.hidden = !controlsOpen;
+    controlsPanel.hidden = !controlsOpen;
+    canvas.setAttribute("aria-hidden", String(controlsOpen));
+    canvas.tabIndex = (controlsOpen || showTitle) ? -1 : 0;
+    helpButton.setAttribute("aria-expanded", String(controlsOpen));
+    backButton.textContent = showTitle ? "Back to title" : "Close help";
+
+    const canPause = GameState.current === "playing" || GameState.current === "paused";
+    pauseButton.hidden = !canPause;
+    if (canPause) {
+      const isPaused = GameState.current === "paused";
+      pauseButton.textContent = isPaused ? "Resume" : "Pause";
+      pauseButton.setAttribute("aria-pressed", String(isPaused));
+    }
+
+    if (enteringTitle && !controlsOpen) {
       playButton.focus({ preventScroll: true });
     }
-    soundButton.disabled = !Sound.available;
-    soundButton.textContent = Sound.available
+    const soundLabel = Sound.available
       ? `Sound: ${Sound.enabled ? "On" : "Off"}`
       : "Sound unavailable";
-    soundButton.setAttribute("aria-pressed", String(Sound.enabled));
+    for (const button of [soundButton, headerSoundButton]) {
+      button.disabled = !Sound.available;
+      button.textContent = soundLabel;
+      button.setAttribute("aria-pressed", String(Sound.enabled));
+    }
   }
 
   return {
@@ -3186,18 +3304,40 @@ const GameUI = (() => {
         Game.start();
         render();
       });
-      controlsButton.addEventListener("click", () => {
-        controlsOpen = true;
-        render();
-        closeControlsButton.focus();
+      controlsButton.addEventListener("click", () => openControls(controlsButton));
+      helpButton.addEventListener("click", () => {
+        if (controlsOpen) {
+          closeControls();
+        } else {
+          openControls(helpButton);
+        }
       });
-      soundButton.addEventListener("click", () => {
-        Sound.toggle();
+      pauseButton.addEventListener("click", () => {
+        if (GameState.current === "paused") {
+          Game.resume();
+        } else if (GameState.current === "playing") {
+          Game.pause();
+        }
         render();
+      });
+      const onToggleSound = () => {
+        Sound.toggle();
+        HUD.notify(`SOUND ${Sound.enabled ? "ON" : "OFF"}`, "info", 1800);
+        render();
+      };
+      soundButton.addEventListener("click", onToggleSound);
+      headerSoundButton.addEventListener("click", onToggleSound);
+      helpBackdrop.addEventListener("click", (event) => {
+        if (event.target === helpBackdrop) {
+          closeControls();
+        }
       });
       closeControlsButton.addEventListener("click", closeControls);
       backButton.addEventListener("click", closeControls);
       render();
+    },
+    isHelpOpen() {
+      return controlsOpen;
     },
     handleKeyDown,
     render,
