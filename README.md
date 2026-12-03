@@ -15,7 +15,7 @@ title and controls screens.
 - **Play**: begin the first trial
 - **Controls**: open the field guide and keyboard/mouse instructions
 - **Sound**: toggle synthesized game tones on or off
-- **Enter** or **Space**: begin, resume, continue, or weave again
+- **Enter** or **Space**: begin, resume, continue to the next level, or retry
 - **1 / 2**: directly select Node 1 or Node 2
 - **Tab**: advance to the next node once per press; holding it does not repeat
 - **Up / Down**: set the selected node's field direction
@@ -23,8 +23,9 @@ title and controls screens.
 - **W / D / S / A**: toggle its top / right / bottom / left pole
 - **Mouse**: click a node to select it, a pole to toggle it, the HUD arrow to reverse direction,
   or the strength bar to set power
-- **Escape** or **P**: pause or resume
-- **R**: reset to the title screen
+- **Escape** or **P**: pause or resume; Escape returns to title from a result screen
+- **R**: instantly restart from Level 1 with score, ions, fields, and level progress reset
+- **T**: return to title from play, pause, or a result screen
 
 Each node shows its selected/standby state and field orientation; the selected node is
 outlined and its pole states and strength are shown in the HUD. Direct number selection and
@@ -45,6 +46,10 @@ cross the chute opening while moving forward and fit within its opening. Complet
 requires both quotas and normalized chute throughput within tolerance: 25% in Level 1,
 tightening to 15% in Level 2. The meter identifies which chute is over- or under-supplied
 while the weave is in progress.
+
+Each level has a clear win screen; the next level starts with Enter/Space. A lost ion ends the
+attempt with its collision reason shown. Pausing freezes ion motion and game timers. Restart
+clears the run and begins Level 1 immediately; return to title clears the run without starting.
 
 Level 2 warns of two visible warp-thread curtains before launch. Their collisions are
 swept against the ion's path; a strike ends the ion's run and applies the standard

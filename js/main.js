@@ -1148,6 +1148,9 @@ const OutputBalance = (() => {
     canComplete() {
       return isComplete();
     },
+    canAdvanceLevel() {
+      return isBalanced();
+    },
     reset() {
       counts.A = 0;
       counts.B = 0;
@@ -1513,6 +1516,9 @@ const CollisionHandling = {
         return "advance";
       }
       if (Levels.hasNextLevel) {
+        if (!OutputBalance.canAdvanceLevel()) {
+          return this.lose(ion, "throughput imbalance");
+        }
         ion.state = "delivered";
         GameState.transition("won");
         Sound.play("won");
@@ -1768,17 +1774,17 @@ const HUD = {
     const node = QuadrupoleFields.activeNode;
     const isUp = node.direction < 0;
     const lossMessage = {
-      "winding tube wall": "The ion struck the winding tube wall. Reset and retry.",
-      "quadrupole chamber wall": "The ion escaped the field chamber. Reset and tune.",
-      "chute fork wall": "The ion missed the chute fork. Reset and tune.",
-      "missed chute": "The ion missed its target chute. Reset and tune the field.",
-      "misrouted to chute A": "The ion entered chute A out of sequence. Reset and tune.",
-      "misrouted to chute B": "The ion entered chute B out of sequence. Reset and tune.",
-      "throughput imbalance": "The chute targets are unbalanced. Reset and retune.",
-      "tangled warp threads": "The ion struck a warp thread. Reposition the field and retry.",
-      "unstable flight": "The ion's path became unstable. Reset and tune.",
-      "left the loom": "The ion escaped the loom. Reset and tune.",
-    }[Ions.lossReason] || "The ion escaped the tube. Reset and tune the field.";
+      "winding tube wall": "The ion struck the winding tube wall. Restart and retry.",
+      "quadrupole chamber wall": "The ion escaped the field chamber. Restart and tune.",
+      "chute fork wall": "The ion missed the chute fork. Restart and tune.",
+      "missed chute": "The ion missed its target chute. Restart and tune the field.",
+      "misrouted to chute A": "The ion entered chute A out of sequence. Restart and tune.",
+      "misrouted to chute B": "The ion entered chute B out of sequence. Restart and tune.",
+      "throughput imbalance": "The chute targets are unbalanced. Restart and retune.",
+      "tangled warp threads": "The ion struck a warp thread. Restart and reposition the field.",
+      "unstable flight": "The ion's path became unstable. Restart and tune.",
+      "left the loom": "The ion escaped the loom. Restart and tune.",
+    }[Ions.lossReason] || "The ion escaped the tube. Restart and tune the field.";
     roundedRect(405, 12, 281, 28, 6, "#293440", "#465463");
     context.textAlign = "left";
     context.textBaseline = "middle";
@@ -1880,7 +1886,7 @@ const HUD = {
       context.fillStyle = "#b8c8c8";
       context.font = "600 6px system-ui, sans-serif";
       context.fillText(
-        "1/2 SELECT · TAB NEXT · ↑/↓ FIELD · +/- POWER · WASD POLES · CLICK NODE/POLE/FIELD/BAR",
+        "1/2 SELECT · TAB NEXT · ↑/↓ FIELD · +/- POWER · WASD POLES · ESC PAUSE · R RESTART · T TITLE",
         480,
         501,
       );
@@ -1928,12 +1934,12 @@ const HUD = {
       context.font = "700 9px system-ui, sans-serif";
       context.fillText(
         state === "paused"
-          ? "ENTER  RESUME     R  RESET"
+          ? "ENTER  RESUME     R  RESTART     T  TITLE"
           : state === "won"
             ? Levels.hasNextLevel
-              ? "ENTER  NEXT LEVEL"
-              : "ENTER  WEAVE AGAIN"
-            : "ENTER  RETRY     R  RESET",
+              ? "ENTER  NEXT LEVEL     R  RESTART     T  TITLE"
+              : "ENTER  WEAVE AGAIN     R  RESTART     T  TITLE"
+            : "ENTER  RETRY     R  RESTART     T  TITLE",
         480,
         304,
       );
@@ -2021,21 +2027,23 @@ const Renderer = (() => {
 const Game = (() => {
   let initialized = false;
 
-  function start() {
-    if (GameState.current === "won" && Levels.advanceLevel()) {
-      if (GameState.transition("playing")) {
-        Ions.queueLaunch();
-        Sound.play("toggle");
-      }
-      return;
-    }
-    if (GameState.current === "won" || GameState.current === "lost") {
-      reset();
-    }
+  function enterPlaying() {
     if (GameState.transition("playing")) {
       Ions.queueLaunch();
       Sound.play("toggle");
     }
+  }
+
+  function start() {
+    if (GameState.current === "won" && Levels.advanceLevel()) {
+      enterPlaying();
+      return;
+    }
+    if (GameState.current === "won" || GameState.current === "lost") {
+      restart();
+      return;
+    }
+    enterPlaying();
   }
 
   function pause() {
@@ -2053,6 +2061,17 @@ const Game = (() => {
     QuadrupoleFields.reset();
     Scoring.reset();
     OutputBalance.reset();
+    GameLoop.resetClock();
+  }
+
+  function restart() {
+    reset();
+    enterPlaying();
+  }
+
+  function returnToTitle() {
+    reset();
+    GameUI.render();
   }
 
   function initialize() {
@@ -2107,7 +2126,16 @@ const Game = (() => {
     });
   }
 
-  return { initialize, start, pause, resume, reset, getSnapshot };
+  return {
+    initialize,
+    start,
+    pause,
+    resume,
+    reset,
+    restart,
+    returnToTitle,
+    getSnapshot,
+  };
 })();
 
 const Input = (() => {
@@ -2128,7 +2156,7 @@ const Input = (() => {
     const canTuneField = GameState.current === "playing" || GameState.current === "paused";
     const oneShotControl = ["Escape", "Tab", "1", "2", "Enter"].includes(event.key)
       || event.code === "Space"
-      || ["w", "a", "s", "d", "p", "r"].includes(key);
+      || ["w", "a", "s", "d", "p", "r", "t"].includes(key);
     if (event.repeat && oneShotControl) {
       if (canTuneField && (event.key === "Tab" || event.code === "Space")) {
         event.preventDefault();
@@ -2176,7 +2204,17 @@ const Input = (() => {
     if (event.code === "Space") {
       event.preventDefault();
     }
-    if (event.key === "Escape" || key === "p") {
+    if (event.key === "Escape") {
+      if (GameState.current === "playing") {
+        Game.pause();
+      } else if (GameState.current === "paused") {
+        Game.resume();
+      } else if (GameState.current === "won" || GameState.current === "lost") {
+        Game.returnToTitle();
+      }
+      return;
+    }
+    if (key === "p") {
       if (GameState.current === "playing") {
         Game.pause();
       } else if (GameState.current === "paused") {
@@ -2184,8 +2222,16 @@ const Input = (() => {
       }
       return;
     }
+    if (key === "t" && GameState.current !== "title") {
+      Game.returnToTitle();
+      return;
+    }
     if (key === "r") {
-      Game.reset();
+      if (GameState.current === "title") {
+        Game.start();
+      } else {
+        Game.restart();
+      }
       return;
     }
     if (event.key === "Enter" || event.code === "Space") {
@@ -2275,6 +2321,9 @@ const GameLoop = (() => {
       running = true;
       previousTimestamp = null;
       frameHandle = window.requestAnimationFrame(tick);
+    },
+    resetClock() {
+      previousTimestamp = null;
     },
     stop() {
       if (!running) {
@@ -2394,6 +2443,8 @@ globalThis.LoomGame = Object.freeze({
   pause: Game.pause,
   resume: Game.resume,
   reset: Game.reset,
+  restart: Game.restart,
+  returnToTitle: Game.returnToTitle,
 });
 
 Game.initialize();
