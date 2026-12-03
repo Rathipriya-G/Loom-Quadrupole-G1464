@@ -916,14 +916,18 @@ const QuadrupoleFields = (() => {
         nodes[activeNodeIndex].direction = direction;
       }
     },
+    setStrength(strength) {
+      if (Number.isFinite(strength)) {
+        nodes[activeNodeIndex].strength = Math.min(
+          Settings.fieldStrengthMax,
+          Math.max(Settings.fieldStrengthMin, strength),
+        );
+      }
+    },
     adjustStrength(amount) {
       const node = nodes[activeNodeIndex];
-      node.strength = Math.min(
-        Settings.fieldStrengthMax,
-        Math.max(
-          Settings.fieldStrengthMin,
-          Math.round((node.strength + amount) * 100) / 100,
-        ),
+      this.setStrength(
+        Math.round((node.strength + amount) * 100) / 100,
       );
     },
     togglePole(pole) {
@@ -941,6 +945,18 @@ const QuadrupoleFields = (() => {
       return nodes[nodeIndex].direction * poleSigns[pole];
     },
     hitTest(x, y) {
+      if (x >= 526 && x <= 558 && y >= 16 && y <= 36) {
+        return { control: "direction" };
+      }
+      if (x >= 566 && x <= 614 && y >= 17 && y <= 35) {
+        const ratio = Math.max(0, Math.min(1, (x - 568) / 44));
+        const strength = Settings.fieldStrengthMin
+          + ratio * (Settings.fieldStrengthMax - Settings.fieldStrengthMin);
+        return {
+          control: "strength",
+          value: Math.round(strength * 20) / 20,
+        };
+      }
       for (let index = 0; index < nodes.length; index += 1) {
         const centerX = Settings.nodeCenters[index];
         for (const [pole, position] of Object.entries(Settings.poleLayout)) {
@@ -1369,7 +1385,7 @@ const HUD = {
 
     if (state === "playing") {
       const level = Levels.current;
-      roundedRect(265, 478, 430, 28, 6, "rgb(23 31 42 / 90%)", "#4d6067");
+      roundedRect(205, 478, 550, 28, 6, "rgb(23 31 42 / 90%)", "#4d6067");
       context.fillStyle = "#dce6df";
       context.font = "600 8px system-ui, sans-serif";
       context.textAlign = "center";
@@ -1378,7 +1394,8 @@ const HUD = {
         : `ION ${level.deliveryNumber}/${level.deliveryCount}`;
       context.fillText(
         `${level.name.toUpperCase()}  ·  ${ionStatus}` +
-          ` → ${level.targetChute}  ·  TAB NODE  ·  ↑ / ↓ FIELD  ·  + / − POWER`,
+          ` → ${level.targetChute}  ·  1/2 NODE  ·  ↑/↓ FIELD  ·  +/- POWER` +
+          `  ·  WASD POLES  ·  CLICK NODE/POLE/FIELD/BAR`,
         480,
         492,
       );
@@ -1443,12 +1460,22 @@ const Renderer = (() => {
   let offsetX = 0;
   let offsetY = 0;
 
+  function viewportFor(bounds) {
+    const viewportScale = Math.min(bounds.width / scene.width, bounds.height / scene.height);
+    return {
+      scale: viewportScale,
+      offsetX: (bounds.width - scene.width * viewportScale) / 2,
+      offsetY: (bounds.height - scene.height * viewportScale) / 2,
+    };
+  }
+
   function resize() {
-    const bounds = container.getBoundingClientRect();
+    const bounds = canvas.getBoundingClientRect();
+    const viewport = viewportFor(bounds);
     pixelRatio = Math.min(window.devicePixelRatio || 1, Settings.pixelRatioLimit);
-    scale = Math.min(bounds.width / scene.width, bounds.height / scene.height);
-    offsetX = (bounds.width - scene.width * scale) / 2;
-    offsetY = (bounds.height - scene.height * scale) / 2;
+    scale = viewport.scale;
+    offsetX = viewport.offsetX;
+    offsetY = viewport.offsetY;
 
     const width = Math.round(bounds.width * pixelRatio);
     const height = Math.round(bounds.height * pixelRatio);
@@ -1457,6 +1484,21 @@ const Renderer = (() => {
       canvas.height = height;
     }
     render();
+  }
+
+  function toScenePoint(clientX, clientY) {
+    const bounds = canvas.getBoundingClientRect();
+    const viewport = viewportFor(bounds);
+    if (viewport.scale <= 0) {
+      return null;
+    }
+
+    const x = (clientX - bounds.left - viewport.offsetX) / viewport.scale;
+    const y = (clientY - bounds.top - viewport.offsetY) / viewport.scale;
+    if (x < 0 || x > scene.width || y < 0 || y > scene.height) {
+      return null;
+    }
+    return { x, y };
   }
 
   function render() {
@@ -1485,7 +1527,7 @@ const Renderer = (() => {
     HUD.render();
   }
 
-  return { resize, render };
+  return { resize, render, toScenePoint };
 })();
 
 const Game = (() => {
@@ -1582,18 +1624,34 @@ const Input = (() => {
     if (event.target instanceof Element && event.target.closest("button, [role='dialog']")) {
       return;
     }
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
 
     const key = event.key.toLowerCase();
     const canTuneField = GameState.current === "playing" || GameState.current === "paused";
+    const oneShotControl = ["Escape", "Tab", "1", "2", "Enter"].includes(event.key)
+      || event.code === "Space"
+      || ["w", "a", "s", "d", "p", "r"].includes(key);
+    if (event.repeat && oneShotControl) {
+      if (canTuneField && (event.key === "Tab" || event.code === "Space")) {
+        event.preventDefault();
+      }
+      return;
+    }
 
     if (canTuneField && event.key === "Tab") {
       event.preventDefault();
-      QuadrupoleFields.selectNextNode();
+      if (!event.repeat) {
+        QuadrupoleFields.selectNextNode();
+      }
       return;
     }
     if (canTuneField && (event.key === "1" || event.key === "2")) {
       event.preventDefault();
-      QuadrupoleFields.selectNode(Number(event.key) - 1);
+      if (!event.repeat) {
+        QuadrupoleFields.selectNode(Number(event.key) - 1);
+      }
       return;
     }
     if (canTuneField && ["ArrowUp", "ArrowDown"].includes(event.key)) {
@@ -1613,8 +1671,14 @@ const Input = (() => {
     }
     const poleKeys = { w: "top", d: "right", s: "bottom", a: "left" };
     if (canTuneField && poleKeys[key]) {
-      QuadrupoleFields.togglePole(poleKeys[key]);
+      event.preventDefault();
+      if (!event.repeat) {
+        QuadrupoleFields.togglePole(poleKeys[key]);
+      }
       return;
+    }
+    if (event.code === "Space") {
+      event.preventDefault();
     }
     if (event.key === "Escape" || key === "p") {
       if (GameState.current === "playing") {
@@ -1649,17 +1713,21 @@ const Input = (() => {
       return;
     }
 
-    const bounds = container.getBoundingClientRect();
-    const scale = Math.min(bounds.width / scene.width, bounds.height / scene.height);
-    const offsetX = (bounds.width - scene.width * scale) / 2;
-    const offsetY = (bounds.height - scene.height * scale) / 2;
-    const x = (event.clientX - bounds.left - offsetX) / scale;
-    const y = (event.clientY - bounds.top - offsetY) / scale;
-    const hit = QuadrupoleFields.hitTest(x, y);
+    const point = Renderer.toScenePoint(event.clientX, event.clientY);
+    if (!point) {
+      return;
+    }
+    const hit = QuadrupoleFields.hitTest(point.x, point.y);
     if (hit) {
-      QuadrupoleFields.selectNode(hit.nodeIndex);
-      if (hit.pole) {
-        QuadrupoleFields.togglePole(hit.pole);
+      if (hit.control === "direction") {
+        QuadrupoleFields.setDirection(-QuadrupoleFields.activeNode.direction);
+      } else if (hit.control === "strength") {
+        QuadrupoleFields.setStrength(hit.value);
+      } else {
+        QuadrupoleFields.selectNode(hit.nodeIndex);
+        if (hit.pole) {
+          QuadrupoleFields.togglePole(hit.pole);
+        }
       }
       canvas.focus({ preventScroll: true });
     } else if (GameState.current === "paused") {

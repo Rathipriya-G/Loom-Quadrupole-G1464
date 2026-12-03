@@ -20,9 +20,14 @@ title and controls screens.
 - **Up / Down**: set the selected node's field direction
 - **+ / -**: adjust the selected node's field strength
 - **W / D / S / A**: toggle its top / right / bottom / left pole
-- **Mouse**: click a node to select it or a pole to toggle it
+- **Mouse**: click a node to select it, a pole to toggle it, the HUD arrow to reverse direction,
+  or the strength bar to set power
 - **Escape** or **P**: pause or resume
 - **R**: reset to the title screen
+
+The in-game HUD highlights the selected node and shows its pole states, field direction, and
+strength, alongside concise keyboard and mouse hints. Menu buttons support normal keyboard
+focus and activation.
 
 ## Levels
 
