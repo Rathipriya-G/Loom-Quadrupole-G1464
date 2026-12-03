@@ -45,3 +45,8 @@ Ions now follow the drawn winding tube from its source to the quadrupole, where 
 and chute-fork walls are checked before either output is scored. Escapes display a red impact
 marker and a specific loss message. The `LoomGame.getSnapshot()` browser API provides a
 read-only view of the current state, node settings, active ion properties, and loss feedback.
+
+Scoring records each ion's launch, accurate focus, delivery, escape, and loss once. A focused
+ion earns 100–150 points based on alignment, a successful delivery earns 300, and an escape
+loses 100 points (other losses subtract 50; score never drops below zero). HUD accuracy is
+focused ions divided by launches; delivered progress tracks all three level objectives.

@@ -27,6 +27,8 @@ const Settings = Object.freeze({
     maxY: 366,
     branchHalfWidthStart: 26,
     branchHalfWidthEnd: 4,
+    focusCenters: Object.freeze({ A: 285, B: 324 }),
+    focusTolerance: 4,
   }),
   nodeCenters: Object.freeze([727, 787]),
   nodeHalfWidth: 20,
@@ -190,8 +192,8 @@ const TubeRoute = (() => {
       );
       const halfWidth = bounds.branchHalfWidthStart
         + (bounds.branchHalfWidthEnd - bounds.branchHalfWidthStart) * progress;
-      const upperCenter = 302 - 17 * progress;
-      const lowerCenter = 302 + 22 * progress;
+      const upperCenter = 302 + (bounds.focusCenters.A - 302) * progress;
+      const lowerCenter = 302 + (bounds.focusCenters.B - 302) * progress;
       return Math.min(
         Math.abs(ion.y - upperCenter),
         Math.abs(ion.y - lowerCenter),
@@ -723,6 +725,7 @@ function drawWorkLamp() {
 }
 
 function drawHud() {
+  const scoring = Scoring.snapshot();
   const bar = context.createLinearGradient(0, 0, 0, 52);
   bar.addColorStop(0, "#202936");
   bar.addColorStop(1, "#171f2a");
@@ -747,30 +750,31 @@ function drawHud() {
   context.font = "500 9px system-ui, sans-serif";
   context.fillText("ION WEAVE LAB  /  G1464", 42, 36);
 
-  roundedRect(696, 12, 105, 28, 6, "#293440", "#465463");
+  roundedRect(696, 8, 105, 36, 6, "#293440", "#465463");
   context.fillStyle = "#83ddd0";
   context.beginPath();
   context.arc(710, 26, 4, 0, Math.PI * 2);
   context.fill();
   context.textAlign = "left";
   context.fillStyle = "#dbe6df";
-  context.font = "600 9px system-ui, sans-serif";
-  context.fillText("FLUX", 720, 29);
+  context.font = "600 7px system-ui, sans-serif";
+  context.fillText("SCORE", 720, 18);
   context.fillStyle = "#f2cb82";
   context.font = "700 10px system-ui, sans-serif";
-  context.fillText("084", 769, 29);
+  context.textAlign = "right";
+  context.fillText(String(scoring.score), 792, 33);
 
-  roundedRect(812, 12, 129, 28, 6, "#293440", "#465463");
-  context.fillStyle = "#dfa66f";
-  context.beginPath();
-  context.arc(827, 26, 4, 0, Math.PI * 2);
-  context.fill();
+  roundedRect(812, 8, 129, 36, 6, "#293440", "#465463");
+  context.textAlign = "left";
   context.fillStyle = "#dbe6df";
-  context.font = "600 9px system-ui, sans-serif";
-  context.fillText("THREAD", 837, 29);
+  context.font = "600 7px system-ui, sans-serif";
+  context.fillText("ACCURACY", 820, 18);
+  context.fillText("DELIVERED", 820, 33);
+  context.textAlign = "right";
   context.fillStyle = "#f2cb82";
-  context.font = "700 10px system-ui, sans-serif";
-  context.fillText("12", 911, 29);
+  context.font = "700 9px system-ui, sans-serif";
+  context.fillText(`${scoring.accuracy}%`, 932, 18);
+  context.fillText(`${scoring.delivered}/${scoring.objectiveTotal}`, 932, 33);
 }
 
 const GameState = (() => {
@@ -846,6 +850,9 @@ const Levels = (() => {
     get hasNextLevel() {
       return index < levels.length - 1;
     },
+    get totalDeliveries() {
+      return levels.reduce((total, level) => total + level.deliveries.length, 0);
+    },
     advanceDelivery() {
       if (deliveryIndex >= levels[index].deliveries.length - 1) {
         return false;
@@ -864,6 +871,85 @@ const Levels = (() => {
     reset() {
       index = 0;
       deliveryIndex = 0;
+    },
+  };
+})();
+
+const Scoring = (() => {
+  let score = 0;
+  let launched = 0;
+  let focused = 0;
+  let delivered = 0;
+  let escaped = 0;
+  let lost = 0;
+
+  function recordOnce(ion, eventName) {
+    if (ion.scoreEvents[eventName]) {
+      return false;
+    }
+    ion.scoreEvents[eventName] = true;
+    return true;
+  }
+
+  return {
+    get score() {
+      return score;
+    },
+    snapshot() {
+      return Object.freeze({
+        score,
+        launched,
+        focused,
+        delivered,
+        escaped,
+        lost,
+        accuracy: launched === 0 ? 0 : Math.round((focused / launched) * 100),
+        objectiveTotal: Levels.totalDeliveries,
+      });
+    },
+    recordLaunch(ion) {
+      if (recordOnce(ion, "launched")) {
+        launched += 1;
+      }
+    },
+    recordFocus(ion, error) {
+      if (!recordOnce(ion, "focused")) {
+        return;
+      }
+      focused += 1;
+      const precision = Math.max(
+        0,
+        1 - error / Settings.quadrupoleTube.focusTolerance,
+      );
+      score += 100 + Math.round(precision * 50);
+    },
+    recordDelivery(ion) {
+      if (recordOnce(ion, "delivered")) {
+        delivered += 1;
+        score += 300;
+      }
+    },
+    recordLoss(ion, reason) {
+      if (!recordOnce(ion, "lost")) {
+        return;
+      }
+      lost += 1;
+      const didEscape = reason === "winding tube wall"
+        || reason === "quadrupole chamber wall"
+        || reason === "chute fork wall"
+        || reason === "left the loom";
+      if (didEscape && recordOnce(ion, "escaped")) {
+        escaped += 1;
+      }
+      score = Math.max(0, score - (didEscape ? 100 : 50));
+    },
+    reset() {
+      score = 0;
+      launched = 0;
+      focused = 0;
+      delivered = 0;
+      escaped = 0;
+      lost = 0;
     },
   };
 })();
@@ -1082,6 +1168,7 @@ const CollisionHandling = {
     }
     ion.state = "lost";
     ion.lossReason = reason;
+    Scoring.recordLoss(ion, reason);
     if (GameState.current === "playing") {
       GameState.transition("lost");
       Sound.play("lost");
@@ -1110,6 +1197,7 @@ const CollisionHandling = {
         return this.lose(ion, "missed chute");
       }
       ion.state = "delivered";
+      Scoring.recordDelivery(ion);
       if (Levels.advanceDelivery()) {
         Sound.play("delivery");
         return "advance";
@@ -1122,6 +1210,24 @@ const CollisionHandling = {
     const tubeCollision = TubeRoute.collisionReason(ion, previousPosition);
     if (tubeCollision) {
       return this.lose(ion, tubeCollision);
+    }
+
+    const focusBounds = Settings.quadrupoleTube;
+    if (
+      previousPosition
+      && previousPosition.x < focusBounds.branchEndX
+      && ion.x >= focusBounds.branchEndX
+      && !ion.scoreEvents.focused
+    ) {
+      const progress = (focusBounds.branchEndX - previousPosition.x)
+        / (ion.x - previousPosition.x);
+      const crossingY = previousPosition.y + (ion.y - previousPosition.y) * progress;
+      const focusError = Math.abs(
+        crossingY - focusBounds.focusCenters[Levels.current.targetChute],
+      );
+      if (focusError <= focusBounds.focusTolerance) {
+        Scoring.recordFocus(ion, focusError);
+      }
     }
 
     if (
@@ -1234,7 +1340,15 @@ const Ions = (() => {
         age: 0,
         trailElapsed: 0,
         trail: [],
+        scoreEvents: {
+          launched: false,
+          focused: false,
+          delivered: false,
+          escaped: false,
+          lost: false,
+        },
       }];
+      Scoring.recordLaunch(active[0]);
       addTrailPoint(active[0]);
       return true;
     },
@@ -1328,6 +1442,7 @@ const Ions = (() => {
 const HUD = {
   render() {
     const state = GameState.current;
+    const scoring = Scoring.snapshot();
     const node = QuadrupoleFields.activeNode;
     const isUp = node.direction < 0;
     const lossMessage = {
@@ -1383,23 +1498,39 @@ const HUD = {
     context.font = "700 8px system-ui, sans-serif";
     context.fillText(`${Math.round(node.strength * 100)}%`, 620, 26);
 
-    if (state === "playing") {
+    if (state !== "title") {
+      roundedRect(168, 452, 624, 20, 5, "rgb(23 31 42 / 90%)", "#4d6067");
+      context.fillStyle = "#dce6df";
+      context.font = "600 7px system-ui, sans-serif";
+      context.textAlign = "center";
+      context.fillText(
+        `LAUNCHED ${scoring.launched}  ·  FOCUSED ${scoring.focused}` +
+          `  ·  DELIVERED ${scoring.delivered}  ·  ESCAPED ${scoring.escaped}` +
+          `  ·  LOST ${scoring.lost}`,
+        480,
+        462,
+      );
+    }
+
+    if (state === "playing" || state === "paused") {
       const level = Levels.current;
       roundedRect(205, 478, 550, 28, 6, "rgb(23 31 42 / 90%)", "#4d6067");
       context.fillStyle = "#dce6df";
-      context.font = "600 8px system-ui, sans-serif";
+      context.font = "600 7px system-ui, sans-serif";
       context.textAlign = "center";
       const ionStatus = Ions.active.length === 0
         ? "ION CHARGING"
         : `ION ${level.deliveryNumber}/${level.deliveryCount}`;
       context.fillText(
-        `${level.name.toUpperCase()}  ·  ${ionStatus}` +
+        `${state === "paused" ? "PAUSED" : level.name.toUpperCase()}  ·  ${ionStatus}` +
           ` → ${level.targetChute}  ·  1/2 NODE  ·  ↑/↓ FIELD  ·  +/- POWER` +
           `  ·  WASD POLES  ·  CLICK NODE/POLE/FIELD/BAR`,
         480,
         492,
       );
-      return;
+      if (state === "playing") {
+        return;
+      }
     }
 
     if (state === "title") {
@@ -1563,6 +1694,7 @@ const Game = (() => {
     Levels.reset();
     Ions.reset();
     QuadrupoleFields.reset();
+    Scoring.reset();
   }
 
   function initialize() {
@@ -1607,6 +1739,7 @@ const Game = (() => {
       }))),
       lossReason: Ions.lossReason,
       impact: Ions.impact ? Object.freeze({ ...Ions.impact }) : null,
+      scoring: Scoring.snapshot(),
       soundEnabled: Sound.enabled,
     });
   }
