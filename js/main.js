@@ -624,10 +624,27 @@ function drawFieldNode(index) {
     "rgb(19 29 40 / 88%)",
     selected ? "#f0c77d" : "#536371",
   );
+  roundedRect(
+    centerX - 27,
+    234,
+    54,
+    18,
+    4,
+    selected ? "#594932" : "#29343e",
+    selected ? "#f0c77d" : "#5c6b75",
+  );
   context.textAlign = "center";
-  context.fillStyle = selected ? "#f0d7ae" : "#9cabb1";
+  context.textBaseline = "middle";
+  context.fillStyle = selected ? "#ffe09a" : "#a7b5ba";
+  context.font = "700 6px system-ui, sans-serif";
+  context.fillText(selected ? "SELECTED" : "STANDBY", centerX, 239);
+  context.fillStyle = node.direction < 0 ? "#f2c56e" : "#81d6d4";
   context.font = "700 7px system-ui, sans-serif";
-  context.fillText(`NODE ${index + 1}`, centerX, 253);
+  context.fillText(
+    `NODE ${index + 1} ${node.direction < 0 ? "↑ UP" : "↓ DOWN"}`,
+    centerX,
+    247,
+  );
 
   for (const [pole, position] of Object.entries(Settings.poleLayout)) {
     const x = centerX + position.x;
@@ -1863,7 +1880,7 @@ const HUD = {
       context.fillStyle = "#b8c8c8";
       context.font = "600 6px system-ui, sans-serif";
       context.fillText(
-        "1/2 NODE · ↑/↓ FIELD · +/- POWER · WASD POLES · CLICK NODE/POLE/FIELD/BAR",
+        "1/2 SELECT · TAB NEXT · ↑/↓ FIELD · +/- POWER · WASD POLES · CLICK NODE/POLE/FIELD/BAR",
         480,
         501,
       );

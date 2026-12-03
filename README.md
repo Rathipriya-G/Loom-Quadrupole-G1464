@@ -16,7 +16,8 @@ title and controls screens.
 - **Controls**: open the field guide and keyboard/mouse instructions
 - **Sound**: toggle synthesized game tones on or off
 - **Enter** or **Space**: begin, resume, continue, or weave again
-- **1 / 2** or **Tab**: select a quadrupole node
+- **1 / 2**: directly select Node 1 or Node 2
+- **Tab**: advance to the next node once per press; holding it does not repeat
 - **Up / Down**: set the selected node's field direction
 - **+ / -**: adjust the selected node's field strength
 - **W / D / S / A**: toggle its top / right / bottom / left pole
@@ -25,8 +26,9 @@ title and controls screens.
 - **Escape** or **P**: pause or resume
 - **R**: reset to the title screen
 
-The in-game HUD highlights the selected node and shows its pole states, field direction, and
-strength, alongside concise keyboard and mouse hints. Menu buttons support normal keyboard
+Each node shows its selected/standby state and field orientation; the selected node is
+outlined and its pole states and strength are shown in the HUD. Direct number selection and
+single-step Tab cycling make rapid changes predictable. Menu buttons support normal keyboard
 focus and activation.
 
 ## Levels
