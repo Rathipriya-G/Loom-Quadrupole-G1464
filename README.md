@@ -14,7 +14,10 @@ title and controls screens.
 
 - **Play**: begin the first trial
 - **Controls**: open the field guide and keyboard/mouse instructions
-- **Sound**: toggle synthesized game tones on or off
+- **Sound**: toggle quiet, synthesized game tones on or off. Sound starts only after
+  activating the control, and remains off by default. Node/field, launch, delivery, win, and
+  loss cues use the browser's Web Audio API; if audio is unavailable, the game remains
+  playable without sound.
 - **Enter** or **Space**: begin, resume, continue to the next level, or retry
 - **1 / 2**: directly select Node 1 or Node 2
 - **Tab**: advance to the next node once per press; holding it does not repeat

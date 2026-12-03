@@ -1313,12 +1313,14 @@ const QuadrupoleFields = (() => {
         if (activeNodeIndex !== index) {
           activeNodeIndex = index;
           HUD.notify(`NODE ${index + 1} SELECTED`, "field");
+          Sound.play("node");
         }
       }
     },
     selectNextNode() {
       activeNodeIndex = (activeNodeIndex + 1) % nodes.length;
       HUD.notify(`NODE ${activeNodeIndex + 1} SELECTED`, "field");
+      Sound.play("node");
     },
     setDirection(direction) {
       if (direction === -1 || direction === 1) {
@@ -1330,6 +1332,7 @@ const QuadrupoleFields = (() => {
           `NODE ${activeNodeIndex + 1} · ${direction < 0 ? "UP / CHUTE A" : "DOWN / CHUTE B"}`,
           "field",
         );
+        Sound.play("field");
       }
     },
     setStrength(strength) {
@@ -1344,6 +1347,7 @@ const QuadrupoleFields = (() => {
             `NODE ${activeNodeIndex + 1} · FIELD ${Math.round(nextStrength * 100)}%`,
             "field",
           );
+          Sound.play("field");
         }
       }
     },
@@ -1366,6 +1370,7 @@ const QuadrupoleFields = (() => {
         `NODE ${activeNodeIndex + 1} · ${pole.toUpperCase()} POLE ${node.poles[pole] ? "ON" : "OFF"}`,
         "field",
       );
+      Sound.play("field");
       return true;
     },
     polePolarity(nodeIndex, pole) {
@@ -1437,48 +1442,100 @@ const QuadrupoleFields = (() => {
 
 const Sound = (() => {
   const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+  const masterVolume = 0.3;
+  const tones = {
+    toggle: { frequency: 660, duration: 0.09, peak: 0.08, type: "sine" },
+    node: { frequency: 480, duration: 0.07, peak: 0.07, type: "triangle" },
+    field: { frequency: 560, duration: 0.06, peak: 0.06, type: "triangle" },
+    start: { frequency: 390, duration: 0.12, peak: 0.08, type: "sine" },
+    launch: { frequency: 330, duration: 0.08, peak: 0.07, type: "sine" },
+    delivery: { frequency: 620, duration: 0.14, peak: 0.09, type: "sine" },
+    won: { frequency: 790, duration: 0.2, peak: 0.09, type: "sine" },
+    lost: { frequency: 190, duration: 0.2, peak: 0.1, type: "triangle" },
+  };
   let audioContext = null;
+  let masterGain = null;
   let enabled = false;
   let failed = false;
+  let lastFieldToneAt = -Infinity;
 
-  function play(kind) {
-    if (!enabled || !AudioContextConstructor) {
+  function setMasterVolume(volume) {
+    if (!audioContext || !masterGain) {
+      return;
+    }
+    const now = audioContext.currentTime;
+    masterGain.gain.cancelScheduledValues(now);
+    masterGain.gain.setTargetAtTime(volume, now, 0.015);
+  }
+
+  function ensureAudioContext() {
+    if (audioContext) {
+      return;
+    }
+    audioContext = new AudioContextConstructor();
+    masterGain = audioContext.createGain();
+    masterGain.gain.setValueAtTime(0, audioContext.currentTime);
+    masterGain.connect(audioContext.destination);
+  }
+
+  function disableAfterError(error) {
+    if (failed) {
+      return;
+    }
+    enabled = false;
+    failed = true;
+    console.warn("Game audio is unavailable; gameplay will continue without sound.", error);
+    GameUI.render();
+  }
+
+  function scheduleTone(kind) {
+    const tone = tones[kind];
+    if (!tone || !audioContext || !masterGain) {
       return;
     }
 
-    if (!audioContext) {
-      audioContext = new AudioContextConstructor();
+    const now = audioContext.currentTime;
+    if (kind === "field" && now - lastFieldToneAt < 0.07) {
+      return;
+    }
+    if (kind === "field") {
+      lastFieldToneAt = now;
     }
 
-    const frequency = {
-      toggle: 660,
-      delivery: 520,
-      won: 780,
-      lost: 190,
-    }[kind] || 440;
+    const oscillator = audioContext.createOscillator();
+    const envelope = audioContext.createGain();
+    oscillator.type = tone.type;
+    oscillator.frequency.setValueAtTime(tone.frequency, now);
+    envelope.gain.setValueAtTime(0.0001, now);
+    envelope.gain.exponentialRampToValueAtTime(tone.peak, now + 0.012);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, now + tone.duration);
+    oscillator.connect(envelope);
+    envelope.connect(masterGain);
+    oscillator.onended = () => {
+      oscillator.disconnect();
+      envelope.disconnect();
+    };
+    oscillator.start(now);
+    oscillator.stop(now + tone.duration);
+  }
 
-    audioContext.resume().then(() => {
-      if (!enabled) {
-        return;
-      }
-      const now = audioContext.currentTime;
-      const oscillator = audioContext.createOscillator();
-      const gain = audioContext.createGain();
-      oscillator.type = "sine";
-      oscillator.frequency.setValueAtTime(frequency, now);
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(0.035, now + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-      oscillator.connect(gain);
-      gain.connect(audioContext.destination);
-      oscillator.start(now);
-      oscillator.stop(now + 0.18);
-    }).catch((error) => {
-      enabled = false;
-      failed = true;
-      GameUI.render();
-      console.error("Unable to enable game sound.", error);
-    });
+  function play(kind) {
+    if (!enabled || !AudioContextConstructor || failed) {
+      return;
+    }
+
+    try {
+      ensureAudioContext();
+      const context = audioContext;
+      Promise.resolve(context.resume()).then(() => {
+        if (!enabled || context !== audioContext) {
+          return;
+        }
+        scheduleTone(kind);
+      }).catch(disableAfterError);
+    } catch (error) {
+      disableAfterError(error);
+    }
   }
 
   return {
@@ -1490,11 +1547,21 @@ const Sound = (() => {
     },
     toggle() {
       if (!this.available) {
-        return enabled;
+        return false;
       }
-      enabled = !enabled;
-      if (enabled) {
+
+      try {
+        if (enabled) {
+          enabled = false;
+          setMasterVolume(0);
+          return false;
+        }
+        ensureAudioContext();
+        enabled = true;
+        setMasterVolume(masterVolume);
         play("toggle");
+      } catch (error) {
+        disableAfterError(error);
       }
       return enabled;
     },
@@ -1752,6 +1819,7 @@ const Ions = (() => {
       Levels.recordLaunch();
       Scoring.recordLaunch(active[0]);
       addTrailPoint(active[0]);
+      Sound.play("launch");
       return true;
     },
     update(deltaTime) {
@@ -2256,7 +2324,7 @@ const Game = (() => {
         Levels.current.route === "advanced" ? "warning" : "info",
         4000,
       );
-      Sound.play("toggle");
+      Sound.play("start");
     }
   }
 
