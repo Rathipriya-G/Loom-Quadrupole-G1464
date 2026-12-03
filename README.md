@@ -36,5 +36,7 @@ level, input, ion, field, collision, HUD, renderer, and animation-loop systems. 
 two field nodes has four independently switchable alternating poles and an adjustable
 strength. Ions have bounded drift and field-driven motion, damping, a capped motion trail,
 and guarded traveling/delivered/lost lifecycle states; only one ion can be active at a time.
-The `LoomGame.getSnapshot()` browser API provides a read-only view of the current state,
-node settings, and active ion properties.
+Ions now follow the drawn winding tube from its source to the quadrupole, where chamber
+and chute-fork walls are checked before either output is scored. Escapes display a red impact
+marker and a specific loss message. The `LoomGame.getSnapshot()` browser API provides a
+read-only view of the current state, node settings, active ion properties, and loss feedback.

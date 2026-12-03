@@ -11,13 +11,23 @@ const Settings = Object.freeze({
   ionMinimumDrift: 80,
   ionMaximumSpeed: 240,
   ionDamping: 0.06,
-  ionMaximumLifetime: 6,
+  ionMaximumLifetime: 14,
   ionLaunchDelay: 0.9,
   fieldAcceleration: 100,
   fieldAccelerationLimit: 160,
   ionMaximumCount: 1,
   ionTrailSampleInterval: 0.035,
   ionTrailMaximumPoints: 14,
+  windingTubeHalfWidth: 9,
+  quadrupoleTube: Object.freeze({
+    startX: 692,
+    forkX: 809,
+    branchEndX: 857,
+    minY: 238,
+    maxY: 366,
+    branchHalfWidthStart: 26,
+    branchHalfWidthEnd: 4,
+  }),
   nodeCenters: Object.freeze([727, 787]),
   nodeHalfWidth: 20,
   fieldStrengthMin: 0.65,
@@ -37,6 +47,205 @@ const Settings = Object.freeze({
   }),
   defaultFieldPolarity: -1,
 });
+
+const TubeRoute = (() => {
+  const start = Object.freeze({ x: 131, y: 402 });
+  const commands = [
+    { type: "curve", values: [95, 402, 95, 360, 132, 360] },
+    { type: "curve", values: [169, 360, 169, 402, 132, 402] },
+    { type: "curve", values: [104, 402, 105, 375, 132, 375] },
+    { type: "curve", values: [157, 375, 158, 397, 137, 397] },
+    { type: "line", values: [236, 397] },
+    { type: "curve", values: [251, 397, 254, 411, 266, 411] },
+    { type: "line", values: [671, 411] },
+    { type: "curve", values: [688, 411, 692, 397, 692, 380] },
+    { type: "line", values: [692, 304] },
+  ];
+  const points = [start];
+  const distances = [0];
+  let current = start;
+  let length = 0;
+
+  for (const command of commands) {
+    const values = command.values;
+    if (command.type === "curve") {
+      const [x1, y1, x2, y2, endX, endY] = values;
+      const steps = 32;
+      for (let step = 1; step <= steps; step += 1) {
+        const t = step / steps;
+        const inverse = 1 - t;
+        points.push({
+          x: (inverse ** 3) * current.x
+            + (3 * inverse ** 2 * t * x1)
+            + (3 * inverse * t ** 2 * x2)
+            + (t ** 3 * endX),
+          y: (inverse ** 3) * current.y
+            + (3 * inverse ** 2 * t * y1)
+            + (3 * inverse * t ** 2 * y2)
+            + (t ** 3 * endY),
+        });
+      }
+    } else {
+      const [endX, endY] = values;
+      const segmentLength = Math.hypot(endX - current.x, endY - current.y);
+      const steps = Math.max(1, Math.ceil(segmentLength / 4));
+      for (let step = 1; step <= steps; step += 1) {
+        const ratio = step / steps;
+        points.push({
+          x: current.x + (endX - current.x) * ratio,
+          y: current.y + (endY - current.y) * ratio,
+        });
+      }
+    }
+
+    current = points[points.length - 1];
+  }
+
+  for (let index = 1; index < points.length; index += 1) {
+    length += Math.hypot(
+      points[index].x - points[index - 1].x,
+      points[index].y - points[index - 1].y,
+    );
+    distances.push(length);
+  }
+
+  function positionAt(distance) {
+    const boundedDistance = Math.max(0, Math.min(distance, length));
+    let low = 1;
+    let high = distances.length - 1;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (distances[middle] < boundedDistance) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+
+    const index = low;
+    const from = points[index - 1];
+    const to = points[index];
+    const segmentLength = distances[index] - distances[index - 1];
+    const ratio = segmentLength === 0
+      ? 0
+      : (boundedDistance - distances[index - 1]) / segmentLength;
+    const tangentX = (to.x - from.x) / segmentLength;
+    const tangentY = (to.y - from.y) / segmentLength;
+    return {
+      x: from.x + (to.x - from.x) * ratio,
+      y: from.y + (to.y - from.y) * ratio,
+      tangentX,
+      tangentY,
+    };
+  }
+
+  function distanceFrom(x, y) {
+    let nearest = Infinity;
+    for (let index = 1; index < points.length; index += 1) {
+      const from = points[index - 1];
+      const to = points[index];
+      const segmentX = to.x - from.x;
+      const segmentY = to.y - from.y;
+      const segmentLengthSquared = (segmentX ** 2) + (segmentY ** 2);
+      const projection = Math.max(
+        0,
+        Math.min(
+          1,
+          (((x - from.x) * segmentX) + ((y - from.y) * segmentY))
+            / segmentLengthSquared,
+        ),
+      );
+      nearest = Math.min(
+        nearest,
+        Math.hypot(
+          x - (from.x + segmentX * projection),
+          y - (from.y + segmentY * projection),
+        ),
+      );
+    }
+    return nearest;
+  }
+
+  function collisionReasonAt(ion) {
+    if (ion.inWindingTube) {
+      return distanceFrom(ion.x, ion.y) > Settings.windingTubeHalfWidth - ion.radius
+        ? "winding tube wall"
+        : null;
+    }
+
+    const bounds = Settings.quadrupoleTube;
+    if (ion.x < bounds.startX) {
+      return null;
+    }
+    if (ion.x < bounds.forkX) {
+      return ion.y - ion.radius < bounds.minY || ion.y + ion.radius > bounds.maxY
+        ? "quadrupole chamber wall"
+        : null;
+    }
+
+    if (ion.x < Settings.chuteEntryX) {
+      const progress = Math.min(
+        1,
+        Math.max(0, (ion.x - bounds.forkX) / (bounds.branchEndX - bounds.forkX)),
+      );
+      const halfWidth = bounds.branchHalfWidthStart
+        + (bounds.branchHalfWidthEnd - bounds.branchHalfWidthStart) * progress;
+      const upperCenter = 302 - 17 * progress;
+      const lowerCenter = 302 + 22 * progress;
+      return Math.min(
+        Math.abs(ion.y - upperCenter),
+        Math.abs(ion.y - lowerCenter),
+      ) > halfWidth
+        ? "chute fork wall"
+        : null;
+    }
+    return null;
+  }
+
+  function collisionReason(ion, previousPosition) {
+    if (!previousPosition) {
+      return collisionReasonAt(ion);
+    }
+
+    const movement = Math.hypot(
+      ion.x - previousPosition.x,
+      ion.y - previousPosition.y,
+    );
+    const samples = Math.max(1, Math.ceil(movement / Math.max(2, ion.radius / 2)));
+    for (let index = 0; index <= samples; index += 1) {
+      const progress = index / samples;
+      const reason = collisionReasonAt({
+        x: previousPosition.x + (ion.x - previousPosition.x) * progress,
+        y: previousPosition.y + (ion.y - previousPosition.y) * progress,
+        radius: ion.radius,
+        inWindingTube: previousPosition.inWindingTube && ion.inWindingTube,
+      });
+      if (reason) {
+        return reason;
+      }
+    }
+    return null;
+  }
+
+  function trace(pathContext) {
+    pathContext.moveTo(start.x, start.y);
+    for (const command of commands) {
+      if (command.type === "curve") {
+        pathContext.bezierCurveTo(...command.values);
+      } else {
+        pathContext.lineTo(...command.values);
+      }
+    }
+  }
+
+  return Object.freeze({
+    start,
+    length,
+    positionAt,
+    collisionReason,
+    trace,
+  });
+})();
 
 function roundedRect(x, y, width, height, radius, fill, stroke) {
   context.beginPath();
@@ -359,18 +568,7 @@ function drawIonSystem() {
   context.save();
   context.shadowColor = "rgb(113 231 225 / 55%)";
   context.shadowBlur = 12;
-  drawGlassTube((pathContext) => {
-    pathContext.moveTo(131, 402);
-    pathContext.bezierCurveTo(95, 402, 95, 360, 132, 360);
-    pathContext.bezierCurveTo(169, 360, 169, 402, 132, 402);
-    pathContext.bezierCurveTo(104, 402, 105, 375, 132, 375);
-    pathContext.bezierCurveTo(157, 375, 158, 397, 137, 397);
-    pathContext.lineTo(236, 397);
-    pathContext.bezierCurveTo(251, 397, 254, 411, 266, 411);
-    pathContext.lineTo(671, 411);
-    pathContext.bezierCurveTo(688, 411, 692, 397, 692, 380);
-    pathContext.lineTo(692, 304);
-  }, "#49c8c0");
+  drawGlassTube(TubeRoute.trace, "#49c8c0");
   context.restore();
 
   context.fillStyle = "#a9f6e8";
@@ -474,13 +672,13 @@ function drawQuadrupole() {
 
   drawGlassTube((pathContext) => {
     pathContext.moveTo(809, 302);
-    pathContext.bezierCurveTo(833, 302, 834, 268, 857, 268);
-    pathContext.lineTo(900, 268);
+    pathContext.bezierCurveTo(833, 302, 834, 285, 857, 285);
+    pathContext.lineTo(900, 285);
   }, "#e4b45e");
   drawGlassTube((pathContext) => {
     pathContext.moveTo(809, 302);
-    pathContext.bezierCurveTo(833, 302, 834, 337, 857, 337);
-    pathContext.lineTo(900, 337);
+    pathContext.bezierCurveTo(833, 302, 834, 324, 857, 324);
+    pathContext.lineTo(900, 324);
   }, "#73c7ce");
 
   roundedRect(884, 242, 56, 53, 6, "#2a3340", "#d1a36a");
@@ -620,14 +818,14 @@ const Levels = (() => {
     Object.freeze({
       name: "First Selvedge",
       deliveries: Object.freeze(["A"]),
-      launchX: 682,
-      launchY: 302,
+      launchX: TubeRoute.start.x,
+      launchY: TubeRoute.start.y,
     }),
     Object.freeze({
       name: "Twin Current",
       deliveries: Object.freeze(["A", "B"]),
-      launchX: 682,
-      launchY: 302,
+      launchX: TubeRoute.start.x,
+      launchY: TubeRoute.start.y,
     }),
   ];
   let index = 0;
@@ -862,18 +1060,19 @@ const Sound = (() => {
 })();
 
 const CollisionHandling = {
-  lose(ion) {
+  lose(ion, reason) {
     if (ion.state !== "traveling") {
       return "complete";
     }
     ion.state = "lost";
+    ion.lossReason = reason;
     if (GameState.current === "playing") {
       GameState.transition("lost");
       Sound.play("lost");
     }
     return "complete";
   },
-  resolveIon(ion) {
+  resolveIon(ion, previousPosition) {
     if (ion.state !== "traveling" || GameState.current !== "playing") {
       return "complete";
     }
@@ -884,7 +1083,7 @@ const CollisionHandling = {
       || !Number.isFinite(ion.vy)
       || ion.age >= Settings.ionMaximumLifetime
     ) {
-      return this.lose(ion);
+      return this.lose(ion, "unstable flight");
     }
 
     if (ion.x >= Settings.chuteEntryX) {
@@ -892,7 +1091,7 @@ const CollisionHandling = {
         ([, bounds]) => ion.y >= bounds.min && ion.y <= bounds.max,
       );
       if (!chute || chute[0] !== Levels.current.targetChute) {
-        return this.lose(ion);
+        return this.lose(ion, "missed chute");
       }
       ion.state = "delivered";
       if (Levels.advanceDelivery()) {
@@ -904,8 +1103,17 @@ const CollisionHandling = {
       return "complete";
     }
 
-    if (ion.x > scene.width - ion.radius || ion.y < 205 || ion.y > 408) {
-      return this.lose(ion);
+    const tubeCollision = TubeRoute.collisionReason(ion, previousPosition);
+    if (tubeCollision) {
+      return this.lose(ion, tubeCollision);
+    }
+
+    if (
+      ion.x > scene.width - ion.radius
+      || ion.y < ion.radius
+      || ion.y > scene.height - ion.radius
+    ) {
+      return this.lose(ion, "left the loom");
     }
 
     return "active";
@@ -915,6 +1123,8 @@ const CollisionHandling = {
 const Ions = (() => {
   let active = [];
   let launchDelay = 0;
+  let impact = null;
+  let lossReason = null;
 
   function addTrailPoint(ion) {
     ion.trail.push({ x: ion.x, y: ion.y });
@@ -924,22 +1134,43 @@ const Ions = (() => {
   }
 
   function updateMotion(ion, deltaTime) {
-    const acceleration = QuadrupoleFields.accelerationFor(ion) * ion.charge;
-    ion.vy += acceleration * deltaTime;
-
     const damping = Math.exp(-Settings.ionDamping * deltaTime);
-    ion.vx = Math.max(
-      Settings.ionMinimumDrift,
-      Math.min(Settings.ionSpeed, ion.vx * damping),
-    );
-    ion.vy *= damping;
-    const maximumVerticalSpeed = Math.sqrt(
-      (Settings.ionMaximumSpeed ** 2) - (ion.vx ** 2),
-    );
-    ion.vy = Math.max(-maximumVerticalSpeed, Math.min(maximumVerticalSpeed, ion.vy));
+    if (ion.inWindingTube) {
+      ion.speed = Math.max(
+        Settings.ionMinimumDrift,
+        Math.min(Settings.ionSpeed, ion.speed * damping),
+      );
+      ion.routeDistance = Math.min(
+        TubeRoute.length,
+        ion.routeDistance + ion.speed * deltaTime,
+      );
+      const position = TubeRoute.positionAt(ion.routeDistance);
+      ion.x = position.x;
+      ion.y = position.y;
+      ion.vx = position.tangentX * ion.speed;
+      ion.vy = position.tangentY * ion.speed;
 
-    ion.x += ion.vx * deltaTime;
-    ion.y += ion.vy * deltaTime;
+      if (ion.routeDistance >= TubeRoute.length) {
+        ion.inWindingTube = false;
+        ion.vx = ion.speed;
+        ion.vy = 0;
+      }
+    } else {
+      const acceleration = QuadrupoleFields.accelerationFor(ion) * ion.charge;
+      ion.vy += acceleration * deltaTime;
+      ion.vx = Math.max(
+        Settings.ionMinimumDrift,
+        Math.min(Settings.ionSpeed, ion.vx * damping),
+      );
+      ion.vy *= damping;
+      const maximumVerticalSpeed = Math.sqrt(
+        (Settings.ionMaximumSpeed ** 2) - (ion.vx ** 2),
+      );
+      ion.vy = Math.max(-maximumVerticalSpeed, Math.min(maximumVerticalSpeed, ion.vy));
+      ion.x += ion.vx * deltaTime;
+      ion.y += ion.vy * deltaTime;
+    }
+
     ion.age += deltaTime;
     ion.trailElapsed += deltaTime;
     if (ion.trailElapsed >= Settings.ionTrailSampleInterval) {
@@ -952,9 +1183,17 @@ const Ions = (() => {
     get active() {
       return active;
     },
+    get lossReason() {
+      return lossReason;
+    },
+    get impact() {
+      return impact;
+    },
     queueLaunch() {
       active = [];
       launchDelay = Settings.ionLaunchDelay;
+      impact = null;
+      lossReason = null;
     },
     launch() {
       if (
@@ -970,6 +1209,9 @@ const Ions = (() => {
         y: level.launchY,
         vx: Settings.ionSpeed,
         vy: 0,
+        speed: Settings.ionSpeed,
+        routeDistance: 0,
+        inWindingTube: true,
         charge: 1,
         radius: 7,
         state: "traveling",
@@ -990,9 +1232,18 @@ const Ions = (() => {
 
       let queueNextIon = false;
       active = active.filter((ion) => {
+        const previousPosition = {
+          x: ion.x,
+          y: ion.y,
+          inWindingTube: ion.inWindingTube,
+        };
         updateMotion(ion, step);
-        const result = CollisionHandling.resolveIon(ion);
+        const result = CollisionHandling.resolveIon(ion, previousPosition);
         queueNextIon = queueNextIon || result === "advance";
+        if (ion.state === "lost") {
+          lossReason = ion.lossReason;
+          impact = { x: ion.x, y: ion.y };
+        }
         return result === "active";
       });
       if (queueNextIon) {
@@ -1006,6 +1257,21 @@ const Ions = (() => {
       }
     },
     render() {
+      if (impact) {
+        context.save();
+        context.strokeStyle = "#ff746d";
+        context.fillStyle = "#ffb17a";
+        context.lineWidth = 2;
+        context.shadowColor = "#ff514e";
+        context.shadowBlur = 12;
+        context.beginPath();
+        context.arc(impact.x, impact.y, 13, 0, Math.PI * 2);
+        context.stroke();
+        context.beginPath();
+        context.arc(impact.x, impact.y, 3, 0, Math.PI * 2);
+        context.fill();
+        context.restore();
+      }
       for (const ion of active) {
         context.save();
         for (let index = 1; index < ion.trail.length; index += 1) {
@@ -1037,6 +1303,8 @@ const Ions = (() => {
     reset() {
       active = [];
       launchDelay = 0;
+      impact = null;
+      lossReason = null;
     },
   };
 })();
@@ -1046,6 +1314,14 @@ const HUD = {
     const state = GameState.current;
     const node = QuadrupoleFields.activeNode;
     const isUp = node.direction < 0;
+    const lossMessage = {
+      "winding tube wall": "The ion struck the winding tube wall. Reset and retry.",
+      "quadrupole chamber wall": "The ion escaped the field chamber. Reset and tune.",
+      "chute fork wall": "The ion missed the chute fork. Reset and tune.",
+      "missed chute": "The ion missed its target chute. Reset and tune the field.",
+      "unstable flight": "The ion's path became unstable. Reset and tune.",
+      "left the loom": "The ion escaped the loom. Reset and tune.",
+    }[Ions.lossReason] || "The ion escaped the tube. Reset and tune the field.";
     roundedRect(405, 12, 281, 28, 6, "#293440", "#465463");
     context.textAlign = "left";
     context.textBaseline = "middle";
@@ -1137,7 +1413,7 @@ const HUD = {
             ? "First Selvedge complete. Twin Current awaits."
             : "Both output chutes balanced. Beautifully woven."
           : state === "lost"
-            ? "The ion missed its target. Reset and tune the field."
+            ? lossMessage
             : state === "paused"
               ? "Your loom is safe. Resume when you are ready."
               : "Tune the quadrupole field to guide the ion.",
@@ -1278,12 +1554,17 @@ const Game = (() => {
         y: ion.y,
         vx: ion.vx,
         vy: ion.vy,
+        speed: ion.speed,
+        routeDistance: ion.routeDistance,
+        inWindingTube: ion.inWindingTube,
         charge: ion.charge,
         radius: ion.radius,
         state: ion.state,
         age: ion.age,
         trailLength: ion.trail.length,
       }))),
+      lossReason: Ions.lossReason,
+      impact: Ions.impact ? Object.freeze({ ...Ions.impact }) : null,
       soundEnabled: Sound.enabled,
     });
   }
