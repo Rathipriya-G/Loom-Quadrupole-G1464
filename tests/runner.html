@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Loom Quadrupole — Browser Test Runner</title>
+    <style>
+      body { font-family: system-ui, sans-serif; background: #10141d; color: #eef2f8; padding: 1.5rem; }
+      h1 { margin-top: 0; font-size: 1.25rem; }
+      .pass { color: #9ce5c8; }
+      .fail { color: #ffaaa0; }
+      iframe { width: 960px; height: 640px; border: 1px solid #354153; border-radius: 8px; }
+      pre { background: #171e2a; padding: 1rem; border-radius: 8px; overflow: auto; }
+    </style>
+  </head>
+  <body>
+    <h1>Loom Quadrupole — Automated Browser Checks</h1>
+    <p id="summary">Running checks...</p>
+    <pre id="log"></pre>
+    <iframe id="app" src="../index.html" title="Loom Quadrupole test frame"></iframe>
+    <script>
+      const summary = document.querySelector("#summary");
+      const log = document.querySelector("#log");
+      const frame = document.querySelector("#app");
+      const results = [];
+      const errors = [];
+
+      function assert(name, condition, detail = "") {
+        results.push({ name, pass: Boolean(condition), detail });
+      }
+
+      const nextFrame = (win) => new Promise((resolve) => win.requestAnimationFrame(resolve));
+      async function stepFrames(win, count) {
+        for (let i = 0; i < count; i += 1) {
+          await nextFrame(win);
+        }
+      }
+
+      frame.addEventListener("load", async () => {
+        const win = frame.contentWindow;
+        const doc = frame.contentDocument;
+        win.addEventListener("error", (e) => errors.push(`error: ${e.message}`));
+        win.addEventListener("unhandledrejection", (e) => errors.push(`rejection: ${e.reason}`));
+
+        try {
+          await stepFrames(win, 4);
+          const init = win.LoomGame.getSnapshot();
+          assert("Startup state is title", init.state === "title");
+          assert("Startup level is 1 (First Selvedge)", init.levelNumber === 1 && init.level === "First Selvedge");
+          assert("Startup sound is off", init.soundEnabled === false);
+          assert("Startup score is 0", init.scoring.score === 0 && init.activeIons === 0);
+
+          // Help overlay on title without starting gameplay
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "h" }));
+          await stepFrames(win, 2);
+          assert("H opens help dialog on title", !doc.querySelector("#controls-panel").hidden);
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter" }));
+          await stepFrames(win, 2);
+          assert("Enter inside help does not start game", win.LoomGame.getSnapshot().state === "title");
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape" }));
+          await stepFrames(win, 2);
+          assert("Esc closes help dialog on title", doc.querySelector("#controls-panel").hidden && win.LoomGame.getSnapshot().state === "title");
+
+          // Start game & test controls
+          doc.querySelector("#play-button").click();
+          await stepFrames(win, 4);
+          assert("Play starts level 1", win.LoomGame.getSnapshot().state === "playing");
+
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "2" }));
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowDown" }));
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "-" }));
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "w" }));
+          await stepFrames(win, 2);
+          const tuned = win.LoomGame.getSnapshot();
+          assert("Key 2 selects Node 2", tuned.activeNode.index === 2);
+          assert("ArrowDown flips direction to +1", tuned.activeNode.direction === 1);
+          assert("Minus decreases strength to 90%", Math.round(tuned.activeNode.strength * 100) === 90);
+          assert("W toggles top pole off", tuned.activeNode.poles.top === false && tuned.activeNode.activePoleCount === 3);
+
+          // Sound toggle via M
+          const beforeSound = tuned.soundEnabled;
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "m" }));
+          await stepFrames(win, 2);
+          assert("M toggles sound state cleanly", win.LoomGame.getSnapshot().soundEnabled !== beforeSound || doc.querySelector("#sound-button").disabled);
+          if (win.LoomGame.getSnapshot().soundEnabled) {
+            win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "m" }));
+          }
+
+          // Wait for ion launch & verify movement + trail
+          await stepFrames(win, 75);
+          const inFlight = win.LoomGame.getSnapshot();
+          assert("Ion launches after delay", inFlight.activeIons === 1 && inFlight.ions[0].trailLength >= 1);
+
+          // Help overlay freezes ion without changing state
+          const preHelp = win.LoomGame.getSnapshot();
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "h" }));
+          await stepFrames(win, 10);
+          const duringHelp = win.LoomGame.getSnapshot();
+          assert("Help freezes ion & elapsed during play", duringHelp.elapsed === preHelp.elapsed && duringHelp.ions[0].x === preHelp.ions[0].x);
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "h" }));
+
+          // Pause & resume
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape" }));
+          await stepFrames(win, 2);
+          const p1 = win.LoomGame.getSnapshot();
+          await stepFrames(win, 10);
+          const p2 = win.LoomGame.getSnapshot();
+          assert("Esc pauses and freezes elapsed + ion", p1.state === "paused" && p1.elapsed === p2.elapsed && p1.ions[0].x === p2.ions[0].x);
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "p" }));
+          await stepFrames(win, 2);
+          assert("P resumes gameplay", win.LoomGame.getSnapshot().state === "playing");
+
+          // Resize to compact (<760px) and back
+          frame.style.width = "500px";
+          await stepFrames(win, 4);
+          assert("Compact HUD appears below 760px", !doc.querySelector("#game-status-hud").hidden && !doc.querySelector("#touch-controls").hidden);
+          frame.style.width = "960px";
+          await stepFrames(win, 4);
+          assert("Compact HUD hides at 960px", doc.querySelector("#game-status-hud").hidden);
+
+          // Restart & Return to Title
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "r" }));
+          await stepFrames(win, 4);
+          const restarted = win.LoomGame.getSnapshot();
+          assert("R restarts at Level 1 with reset nodes & score", restarted.state === "playing" && restarted.levelNumber === 1 && restarted.scoring.score === 0 && restarted.activeNode.index === 1);
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "t" }));
+          await stepFrames(win, 4);
+          assert("T returns to title screen", win.LoomGame.getSnapshot().state === "title" && !doc.querySelector("#title-screen").hidden);
+
+          assert("Zero uncaught page errors", errors.length === 0, errors.join("; "));
+        } catch (err) {
+          assert("Runner completed without exception", false, err.stack || String(err));
+        }
+
+        const passed = results.filter((r) => r.pass).length;
+        summary.textContent = `Passed ${passed}/${results.length} browser checks.`;
+        summary.className = passed === results.length ? "pass" : "fail";
+        log.textContent = results
+          .map((r) => `${r.pass ? "[PASS]" : "[FAIL]"} ${r.name}${r.detail ? " — " + r.detail : ""}`)
+          .join("\n");
+      });
+    </script>
+  </body>
+</html>
