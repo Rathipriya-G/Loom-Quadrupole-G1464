@@ -2640,6 +2640,84 @@ const GameLoop = (() => {
   };
 })();
 
+const TouchControls = (() => {
+  const panel = document.querySelector("#touch-controls");
+  const status = document.querySelector("#touch-control-status");
+  const buttons = new Map(
+    Array.from(panel.querySelectorAll("[data-touch-action]"))
+      .map((button) => [button.dataset.touchAction, button]),
+  );
+  let initialized = false;
+
+  function setPressed(action, pressed) {
+    const button = buttons.get(action);
+    const value = String(pressed);
+    if (button.getAttribute("aria-pressed") !== value) {
+      button.setAttribute("aria-pressed", value);
+    }
+  }
+
+  function render() {
+    const active = GameState.current === "playing" || GameState.current === "paused";
+    const touchInput = window.matchMedia("(pointer: coarse)").matches;
+    panel.hidden = !active || (!touchInput && !Renderer.isCompact());
+    if (panel.hidden) {
+      return;
+    }
+
+    const node = QuadrupoleFields.activeNode;
+    const direction = node.direction;
+    setPressed("node-0", node.index === 1);
+    setPressed("node-1", node.index === 2);
+    setPressed("direction-up", direction < 0);
+    setPressed("direction-down", direction > 0);
+    for (const [pole, enabled] of Object.entries(node.poles)) {
+      setPressed(`pole-${pole}`, enabled);
+    }
+    const fieldTarget = direction < 0 ? "↑ A" : "↓ B";
+    const fieldStrength = `${Math.round(node.strength * 100)}%`;
+    const label = `NODE ${node.index} · ${fieldTarget} · ${fieldStrength}`;
+    if (status.textContent !== label) {
+      status.textContent = label;
+    }
+  }
+
+  function onClick(event) {
+    const button = event.target.closest("[data-touch-action]");
+    if (!button || panel.hidden) {
+      return;
+    }
+
+    const action = button.dataset.touchAction;
+    if (action.startsWith("node-")) {
+      QuadrupoleFields.selectNode(Number(action.slice("node-".length)));
+    } else if (action === "direction-up") {
+      QuadrupoleFields.setDirection(-1);
+    } else if (action === "direction-down") {
+      QuadrupoleFields.setDirection(1);
+    } else if (action === "strength-down") {
+      QuadrupoleFields.adjustStrength(-Settings.fieldStrengthStep);
+    } else if (action === "strength-up") {
+      QuadrupoleFields.adjustStrength(Settings.fieldStrengthStep);
+    } else if (action.startsWith("pole-")) {
+      QuadrupoleFields.togglePole(action.slice("pole-".length));
+    }
+    Renderer.render();
+  }
+
+  return {
+    initialize() {
+      if (initialized) {
+        return;
+      }
+      initialized = true;
+      panel.addEventListener("click", onClick);
+      render();
+    },
+    render,
+  };
+})();
+
 const GameUI = (() => {
   const titleScreen = document.querySelector("#title-screen");
   const titleContent = document.querySelector("#title-content");
@@ -2687,6 +2765,7 @@ const GameUI = (() => {
   }
 
   function render() {
+    TouchControls.render();
     const showTitle = GameState.current === "title";
     const enteringTitle = showTitle && titleScreen.hidden;
     if (!showTitle) {
@@ -2714,6 +2793,7 @@ const GameUI = (() => {
         return;
       }
       initialized = true;
+      TouchControls.initialize();
       playButton.addEventListener("click", () => {
         Game.start();
         render();

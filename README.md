@@ -26,6 +26,8 @@ title and controls screens.
 - **W / D / S / A**: toggle its top / right / bottom / left pole
 - **Mouse**: click a node to select it, a pole to toggle it, the HUD arrow to reverse direction,
   or the strength bar to set power
+- **Touch**: on compact or touch-enabled screens, open the in-game Touch controls panel to
+  select nodes, set field direction and strength, and toggle each pole
 - **Escape** or **P**: pause or resume; Escape returns to title from a result screen
 - **R**: instantly restart from Level 1 with score, ions, fields, and level progress reset
 - **T**: return to title from play, pause, or a result screen
@@ -83,3 +85,7 @@ active node and field orientation, and overall objective progress. Delivery, fie
 collisions, escapes, hazards, wins, and losses produce colored feedback. At compact widths,
 the detailed HUD moves to a readable status panel above the canvas to avoid scaling text into
 overlapping or unreadable labels.
+
+The canvas preserves its 960×540 logical scene at every size, letterboxing when the container
+is not 16:9. Pointer input is mapped through the current canvas bounds and letterbox offsets;
+the mobile touch panel provides full-size controls when on-canvas poles are too small to tap.

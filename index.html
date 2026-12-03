@@ -58,6 +58,42 @@
         <canvas id="game-canvas" tabindex="-1" aria-label="Loom Quadrupole game canvas">
           Your browser does not support HTML canvas.
         </canvas>
+        <details class="touch-controls" id="touch-controls" aria-label="Touch field controls" hidden>
+          <summary>
+            <strong>Touch controls</strong>
+            <span id="touch-control-status">Node 1 · ↑ A · 100%</span>
+          </summary>
+          <div class="touch-control-content">
+            <div class="touch-control-row" role="group" aria-label="Select quadrupole node">
+              <button class="touch-control-button" type="button" data-touch-action="node-0"
+                aria-pressed="true">Node 1</button>
+              <button class="touch-control-button" type="button" data-touch-action="node-1"
+                aria-pressed="false">Node 2</button>
+            </div>
+            <div class="touch-control-row" role="group" aria-label="Field direction">
+              <button class="touch-control-button" type="button" data-touch-action="direction-up"
+                aria-pressed="true">↑ Up · Chute A</button>
+              <button class="touch-control-button" type="button" data-touch-action="direction-down"
+                aria-pressed="false">↓ Down · Chute B</button>
+            </div>
+            <div class="touch-control-row" role="group" aria-label="Field strength">
+              <button class="touch-control-button" type="button" data-touch-action="strength-down">
+                − Field strength</button>
+              <button class="touch-control-button" type="button" data-touch-action="strength-up">
+                + Field strength</button>
+            </div>
+            <div class="touch-control-poles" role="group" aria-label="Toggle selected node poles">
+              <button class="touch-control-button" type="button" data-touch-action="pole-top"
+                aria-pressed="true">Top pole</button>
+              <button class="touch-control-button" type="button" data-touch-action="pole-right"
+                aria-pressed="true">Right pole</button>
+              <button class="touch-control-button" type="button" data-touch-action="pole-bottom"
+                aria-pressed="true">Bottom pole</button>
+              <button class="touch-control-button" type="button" data-touch-action="pole-left"
+                aria-pressed="true">Left pole</button>
+            </div>
+          </div>
+        </details>
         <div class="title-screen" id="title-screen" aria-labelledby="title-screen-heading">
           <div class="title-panel">
             <div class="title-layout" id="title-content">
