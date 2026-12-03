@@ -4,6 +4,20 @@ const canvas = document.querySelector("#game-canvas");
 const context = canvas.getContext("2d");
 const container = canvas.parentElement;
 const scene = { width: 960, height: 540 };
+const Settings = Object.freeze({
+  maxFrameDelta: 0.05,
+  pixelRatioLimit: 2,
+  ionSpeed: 160,
+  fieldAcceleration: 100,
+  fieldStartX: 708,
+  fieldEndX: 810,
+  chuteEntryX: 884,
+  chuteBounds: Object.freeze({
+    A: Object.freeze({ min: 242, max: 295 }),
+    B: Object.freeze({ min: 311, max: 364 }),
+  }),
+  defaultFieldPolarity: -1,
+});
 
 function roundedRect(x, y, width, height, radius, fill, stroke) {
   context.beginPath();
@@ -511,37 +525,441 @@ function drawHud() {
   context.fillText("12", 911, 29);
 }
 
-function draw() {
-  const bounds = container.getBoundingClientRect();
-  const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-  const scale = Math.min(bounds.width / scene.width, bounds.height / scene.height);
-  const offsetX = (bounds.width - scene.width * scale) / 2;
-  const offsetY = (bounds.height - scene.height * scale) / 2;
+const GameState = (() => {
+  const transitions = {
+    title: ["playing"],
+    playing: ["paused", "won", "lost", "title"],
+    paused: ["playing", "title"],
+    won: ["playing", "title"],
+    lost: ["playing", "title"],
+  };
+  let current = "title";
+  let elapsed = 0;
 
-  canvas.width = Math.round(bounds.width * pixelRatio);
-  canvas.height = Math.round(bounds.height * pixelRatio);
-  context.setTransform(1, 0, 0, 1, 0, 0);
-  context.fillStyle = "#171e2a";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.setTransform(
-    pixelRatio * scale,
-    0,
-    0,
-    pixelRatio * scale,
-    pixelRatio * offsetX,
-    pixelRatio * offsetY,
-  );
-  context.lineCap = "round";
-  context.lineJoin = "round";
+  return {
+    get current() {
+      return current;
+    },
+    get elapsed() {
+      return elapsed;
+    },
+    transition(next) {
+      if (!transitions[current].includes(next)) {
+        return false;
+      }
+      current = next;
+      if (next !== "playing") {
+        elapsed = 0;
+      }
+      return true;
+    },
+    update(deltaTime) {
+      if (current === "playing") {
+        elapsed += deltaTime;
+      }
+    },
+    reset() {
+      current = "title";
+      elapsed = 0;
+    },
+  };
+})();
 
-  drawBackdrop();
-  drawWorkLamp();
-  drawLoom();
-  drawIonSystem();
-  drawQuadrupole();
-  drawHud();
-}
+const Levels = (() => {
+  const levels = [
+    Object.freeze({
+      name: "First selvedge",
+      targetChute: "A",
+      launchX: 682,
+      launchY: 302,
+    }),
+  ];
+  let index = 0;
 
-const resizeObserver = new ResizeObserver(draw);
-resizeObserver.observe(container);
-draw();
+  return {
+    get current() {
+      return levels[index];
+    },
+    reset() {
+      index = 0;
+    },
+  };
+})();
+
+const QuadrupoleFields = (() => {
+  let polarity = Settings.defaultFieldPolarity;
+
+  return {
+    get polarity() {
+      return polarity;
+    },
+    setDirection(direction) {
+      if (direction === -1 || direction === 1) {
+        polarity = direction;
+      }
+    },
+    accelerationFor(ion) {
+      if (ion.x < Settings.fieldStartX || ion.x > Settings.fieldEndX) {
+        return 0;
+      }
+      return polarity * Settings.fieldAcceleration;
+    },
+    reset() {
+      polarity = Settings.defaultFieldPolarity;
+    },
+  };
+})();
+
+const CollisionHandling = {
+  resolveIon(ion) {
+    if (ion.x >= Settings.chuteEntryX) {
+      const chute = Object.entries(Settings.chuteBounds).find(
+        ([, bounds]) => ion.y >= bounds.min && ion.y <= bounds.max,
+      );
+      const outcome = chute && chute[0] === Levels.current.targetChute ? "won" : "lost";
+      GameState.transition(outcome);
+      return true;
+    }
+
+    if (ion.x > scene.width - ion.radius || ion.y < 205 || ion.y > 408) {
+      GameState.transition("lost");
+      return true;
+    }
+
+    return false;
+  },
+};
+
+const Ions = (() => {
+  let active = [];
+
+  return {
+    get active() {
+      return active;
+    },
+    launch() {
+      const level = Levels.current;
+      active = [{
+        x: level.launchX,
+        y: level.launchY,
+        vx: Settings.ionSpeed,
+        vy: 0,
+        radius: 7,
+      }];
+    },
+    update(deltaTime) {
+      if (GameState.current !== "playing") {
+        return;
+      }
+
+      active = active.filter((ion) => {
+        ion.vy += QuadrupoleFields.accelerationFor(ion) * deltaTime;
+        ion.x += ion.vx * deltaTime;
+        ion.y += ion.vy * deltaTime;
+        return !CollisionHandling.resolveIon(ion);
+      });
+    },
+    render() {
+      for (const ion of active) {
+        context.save();
+        context.shadowColor = "#a9f6e8";
+        context.shadowBlur = 18;
+        context.fillStyle = "#f4fff0";
+        context.beginPath();
+        context.arc(ion.x, ion.y, ion.radius, 0, Math.PI * 2);
+        context.fill();
+        context.shadowBlur = 0;
+        context.strokeStyle = "#49c8c0";
+        context.lineWidth = 2;
+        context.beginPath();
+        context.arc(ion.x, ion.y, ion.radius + 3, 0, Math.PI * 2);
+        context.stroke();
+        context.restore();
+      }
+    },
+    reset() {
+      active = [];
+    },
+  };
+})();
+
+const HUD = {
+  render() {
+    const state = GameState.current;
+    const isUp = QuadrupoleFields.polarity < 0;
+
+    roundedRect(421, 12, 151, 28, 6, "#293440", "#465463");
+    context.textAlign = "left";
+    context.textBaseline = "middle";
+    context.fillStyle = "#dbe6df";
+    context.font = "600 9px system-ui, sans-serif";
+    context.fillText("FIELD", 433, 26);
+    context.fillStyle = isUp ? "#e4b45e" : "#73c7ce";
+    context.font = "700 11px system-ui, sans-serif";
+    context.fillText(`${isUp ? "↑" : "↓"}  CHUTE ${isUp ? "A" : "B"}`, 472, 26);
+
+    if (state === "playing") {
+      roundedRect(363, 478, 234, 28, 6, "rgb(23 31 42 / 90%)", "#4d6067");
+      context.fillStyle = "#dce6df";
+      context.font = "600 9px system-ui, sans-serif";
+      context.textAlign = "center";
+      context.fillText("↑ / ↓  TUNE FIELD     ESC  PAUSE", 480, 492);
+      return;
+    }
+
+    if (state === "title" || state === "paused" || state === "won" || state === "lost") {
+      const panel = context.createLinearGradient(0, 220, 0, 340);
+      panel.addColorStop(0, "rgb(24 34 46 / 96%)");
+      panel.addColorStop(1, "rgb(15 23 33 / 97%)");
+      roundedRect(306, 218, 348, 120, 12, panel, "#c19a67");
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.fillStyle = "#f2cb82";
+      context.font = "700 10px system-ui, sans-serif";
+
+      const heading = {
+        title: "THE LOOM IS IDLE",
+        paused: "WEAVE PAUSED",
+        won: "ION ROUTED",
+        lost: "ION MISROUTED",
+      }[state];
+      context.fillText(heading, 480, 247);
+      context.fillStyle = "#edf1e9";
+      context.font = "500 12px system-ui, sans-serif";
+      context.fillText(
+        state === "won"
+          ? "Clean passage — the ion reached its target chute."
+          : state === "lost"
+            ? "The ion missed its target. Reset and tune the field."
+            : state === "paused"
+              ? "Your loom is safe. Resume when you are ready."
+              : "Tune the quadrupole field to guide the ion.",
+        480,
+        274,
+      );
+      context.fillStyle = "#84d9d0";
+      context.font = "700 9px system-ui, sans-serif";
+      context.fillText(
+        state === "paused"
+          ? "ENTER  RESUME     R  RESET"
+          : state === "won" || state === "lost"
+            ? "ENTER  WEAVE AGAIN     R  RESET"
+            : "ENTER  BEGIN     ↑ / ↓  FIELD",
+        480,
+        304,
+      );
+    }
+  },
+};
+
+const Renderer = (() => {
+  let pixelRatio = 1;
+  let scale = 1;
+  let offsetX = 0;
+  let offsetY = 0;
+
+  function resize() {
+    const bounds = container.getBoundingClientRect();
+    pixelRatio = Math.min(window.devicePixelRatio || 1, Settings.pixelRatioLimit);
+    scale = Math.min(bounds.width / scene.width, bounds.height / scene.height);
+    offsetX = (bounds.width - scene.width * scale) / 2;
+    offsetY = (bounds.height - scene.height * scale) / 2;
+
+    const width = Math.round(bounds.width * pixelRatio);
+    const height = Math.round(bounds.height * pixelRatio);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    render();
+  }
+
+  function render() {
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.fillStyle = "#171e2a";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.setTransform(
+      pixelRatio * scale,
+      0,
+      0,
+      pixelRatio * scale,
+      pixelRatio * offsetX,
+      pixelRatio * offsetY,
+    );
+    context.lineCap = "round";
+    context.lineJoin = "round";
+
+    drawBackdrop();
+    drawWorkLamp();
+    drawLoom();
+    drawIonSystem();
+    drawQuadrupole();
+    drawHud();
+    Ions.render();
+    HUD.render();
+  }
+
+  return { resize, render };
+})();
+
+const Game = (() => {
+  let initialized = false;
+
+  function start() {
+    if (GameState.current === "won" || GameState.current === "lost") {
+      reset();
+    }
+    if (GameState.transition("playing")) {
+      Ions.launch();
+    }
+  }
+
+  function pause() {
+    GameState.transition("paused");
+  }
+
+  function resume() {
+    GameState.transition("playing");
+  }
+
+  function reset() {
+    GameState.reset();
+    Levels.reset();
+    Ions.reset();
+    QuadrupoleFields.reset();
+  }
+
+  function initialize() {
+    if (initialized) {
+      return;
+    }
+    initialized = true;
+    reset();
+    Input.initialize();
+    resizeObserver.observe(container);
+    GameLoop.start();
+  }
+
+  function getSnapshot() {
+    return Object.freeze({
+      state: GameState.current,
+      elapsed: GameState.elapsed,
+      level: Levels.current.name,
+      targetChute: Levels.current.targetChute,
+      fieldPolarity: QuadrupoleFields.polarity,
+      activeIons: Ions.active.length,
+    });
+  }
+
+  return { initialize, start, pause, resume, reset, getSnapshot };
+})();
+
+const Input = (() => {
+  let initialized = false;
+
+  function onKeyDown(event) {
+    if (["ArrowUp", "ArrowDown", "Enter", " "].includes(event.key)) {
+      event.preventDefault();
+    }
+
+    if (event.key === "ArrowUp") {
+      QuadrupoleFields.setDirection(-1);
+    } else if (event.key === "ArrowDown") {
+      QuadrupoleFields.setDirection(1);
+    } else if (event.key === "Escape" || event.key.toLowerCase() === "p") {
+      if (GameState.current === "playing") {
+        Game.pause();
+      } else if (GameState.current === "paused") {
+        Game.resume();
+      }
+    } else if (event.key.toLowerCase() === "r") {
+      Game.reset();
+    } else if (event.key === "Enter" || event.code === "Space") {
+      if (GameState.current === "title") {
+        Game.start();
+      } else if (GameState.current === "paused") {
+        Game.resume();
+      } else if (GameState.current === "won" || GameState.current === "lost") {
+        Game.start();
+      }
+    }
+  }
+
+  function onCanvasClick() {
+    if (GameState.current === "title") {
+      Game.start();
+    } else if (GameState.current === "paused") {
+      Game.resume();
+    }
+  }
+
+  return {
+    initialize() {
+      if (initialized) {
+        return;
+      }
+      initialized = true;
+      window.addEventListener("keydown", onKeyDown);
+      canvas.addEventListener("click", onCanvasClick);
+    },
+  };
+})();
+
+const GameLoop = (() => {
+  let running = false;
+  let frameHandle = null;
+  let previousTimestamp = null;
+
+  function tick(timestamp) {
+    if (!running) {
+      return;
+    }
+    frameHandle = null;
+    const deltaTime = previousTimestamp === null
+      ? 0
+      : Math.min((timestamp - previousTimestamp) / 1000, Settings.maxFrameDelta);
+    previousTimestamp = timestamp;
+
+    GameState.update(deltaTime);
+    Ions.update(deltaTime);
+    Renderer.render();
+
+    if (running) {
+      frameHandle = window.requestAnimationFrame(tick);
+    }
+  }
+
+  return {
+    start() {
+      if (running) {
+        return;
+      }
+      running = true;
+      previousTimestamp = null;
+      frameHandle = window.requestAnimationFrame(tick);
+    },
+    stop() {
+      if (!running) {
+        return;
+      }
+      running = false;
+      if (frameHandle !== null) {
+        window.cancelAnimationFrame(frameHandle);
+      }
+      frameHandle = null;
+      previousTimestamp = null;
+    },
+  };
+})();
+
+const resizeObserver = new ResizeObserver(() => Renderer.resize());
+
+globalThis.LoomGame = Object.freeze({
+  getSnapshot: Game.getSnapshot,
+  start: Game.start,
+  pause: Game.pause,
+  resume: Game.resume,
+  reset: Game.reset,
+});
+
+Game.initialize();
