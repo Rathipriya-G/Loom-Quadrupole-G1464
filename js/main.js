@@ -863,7 +863,7 @@ const Levels = (() => {
       route: "advanced",
       launchDelay: 0.45,
       balanceTolerance: 0.15,
-      instructions: "ADVANCED · BOTH NODES · TWO PER CHUTE · 15% BALANCE",
+      instructions: "THREADS AHEAD · BOTH NODES · TWO PER CHUTE · 15% BALANCE",
       launchX: TubeRoute.start.x,
       launchY: TubeRoute.start.y,
     }),
@@ -919,6 +919,136 @@ const Levels = (() => {
     reset() {
       index = 0;
       deliveryIndex = 0;
+    },
+  };
+})();
+
+const WarpHazards = (() => {
+  const threadRadius = 2.5;
+  const curtains = [
+    Object.freeze({
+      x: 746,
+      gaps: Object.freeze([{ minY: 280, maxY: 324 }]),
+    }),
+    Object.freeze({
+      x: 800,
+      gaps: Object.freeze([
+        { minY: 272, maxY: 298 },
+        { minY: 308, maxY: 336 },
+      ]),
+    }),
+  ];
+  const threads = curtains.map((curtain) => {
+    const segments = [];
+    let startY = Settings.quadrupoleTube.minY;
+    for (const gap of curtain.gaps) {
+      if (gap.minY > startY) {
+        segments.push(Object.freeze({
+          x: curtain.x,
+          minY: startY,
+          maxY: gap.minY,
+        }));
+      }
+      startY = gap.maxY;
+    }
+    if (startY < Settings.quadrupoleTube.maxY) {
+      segments.push(Object.freeze({
+        x: curtain.x,
+        minY: startY,
+        maxY: Settings.quadrupoleTube.maxY,
+      }));
+    }
+    return Object.freeze(segments);
+  });
+
+  function isActive() {
+    return Levels.current.route === "advanced";
+  }
+
+  function collisionReason(ion, previousPosition) {
+    if (!isActive() || ion.inWindingTube || !previousPosition || ion.vx <= 0) {
+      return null;
+    }
+
+    for (const segments of threads) {
+      const x = segments[0].x;
+      if (previousPosition.x >= x || ion.x < x) {
+        continue;
+      }
+      const progress = (x - previousPosition.x) / (ion.x - previousPosition.x);
+      const crossingY = previousPosition.y + (ion.y - previousPosition.y) * progress;
+      for (const segment of segments) {
+        const nearestY = Math.max(segment.minY, Math.min(crossingY, segment.maxY));
+        if (Math.abs(crossingY - nearestY) <= ion.radius + threadRadius) {
+          return "tangled warp threads";
+        }
+      }
+    }
+    return null;
+  }
+
+  function render() {
+    if (!isActive()) {
+      return;
+    }
+
+    const pulse = 0.7 + 0.3 * Math.sin(GameState.elapsed * 5);
+    context.save();
+    roundedRect(693, 212, 166, 14, 4, "rgb(46 31 39 / 94%)", "#c67870");
+    context.fillStyle = "#ffd39a";
+    context.font = "700 7px system-ui, sans-serif";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText("WARNING · WARP THREADS", 776, 219);
+
+    for (const segments of threads) {
+      const x = segments[0].x;
+      for (const segment of segments) {
+        context.shadowColor = `rgb(255 104 104 / ${Math.round(pulse * 85)}%)`;
+        context.shadowBlur = 8;
+        context.lineCap = "round";
+        for (const offset of [-1.2, 0, 1.2]) {
+          context.strokeStyle = offset === 0 ? "#ffc77b" : "#df7976";
+          context.globalAlpha = offset === 0 ? pulse : 0.82;
+          context.lineWidth = offset === 0 ? 1.2 : 1;
+          context.beginPath();
+          context.moveTo(x + offset, segment.minY);
+          for (let y = segment.minY + 6; y < segment.maxY; y += 6) {
+            context.lineTo(x + offset + Math.sin(y * 0.22 + offset) * 0.4, y);
+          }
+          context.lineTo(x + offset, segment.maxY);
+          context.stroke();
+        }
+        context.strokeStyle = "#f3a18a";
+        context.globalAlpha = 0.68;
+        context.lineWidth = 0.8;
+        for (let y = segment.minY + 8; y < segment.maxY - 4; y += 16) {
+          context.beginPath();
+          context.moveTo(x - 1.2, y);
+          context.lineTo(x + 1.2, y + 4);
+          context.stroke();
+        }
+        context.globalAlpha = pulse;
+        context.fillStyle = "#ffd7a1";
+        for (const y of [segment.minY, segment.maxY]) {
+          context.beginPath();
+          context.arc(x, y, 2, 0, Math.PI * 2);
+          context.fill();
+        }
+      }
+    }
+    context.restore();
+  }
+
+  return {
+    collisionReason,
+    render,
+    snapshot() {
+      return Object.freeze({
+        active: isActive(),
+        curtainCount: isActive() ? curtains.length : 0,
+        warning: isActive() ? "WARP THREADS AHEAD · ALIGN WITH THE GAPS" : null,
+      });
     },
   };
 })();
@@ -1340,6 +1470,11 @@ const CollisionHandling = {
       return this.lose(ion, "unstable flight");
     }
 
+    const threadCollision = WarpHazards.collisionReason(ion, previousPosition);
+    if (threadCollision) {
+      return this.lose(ion, threadCollision);
+    }
+
     if (
       previousPosition
       && ion.vx > 0
@@ -1623,6 +1758,7 @@ const HUD = {
       "misrouted to chute A": "The ion entered chute A out of sequence. Reset and tune.",
       "misrouted to chute B": "The ion entered chute B out of sequence. Reset and tune.",
       "throughput imbalance": "The chute targets are unbalanced. Reset and retune.",
+      "tangled warp threads": "The ion struck a warp thread. Reposition the field and retry.",
       "unstable flight": "The ion's path became unstable. Reset and tune.",
       "left the loom": "The ion escaped the loom. Reset and tune.",
     }[Ions.lossReason] || "The ion escaped the tube. Reset and tune the field.";
@@ -1856,6 +1992,7 @@ const Renderer = (() => {
     drawLoom();
     drawIonSystem();
     drawQuadrupole();
+    WarpHazards.render();
     drawHud();
     Ions.render();
     HUD.render();
@@ -1924,6 +2061,7 @@ const Game = (() => {
       instructions: Levels.current.instructions,
       tubeRoute: Levels.current.route,
       tubeRouteLength: activeTubeRoute().length,
+      hazards: WarpHazards.snapshot(),
       hasNextLevel: Levels.hasNextLevel,
       activeNode: QuadrupoleFields.activeNode,
       nodes: QuadrupoleFields.allNodes,

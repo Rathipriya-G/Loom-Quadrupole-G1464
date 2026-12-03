@@ -34,8 +34,8 @@ focus and activation.
 - **First Selvedge**: introductory, single-screen trial. Guide its fixed two-ion supply
   into A, then B. The woven warp is decorative; it does not tangle or obstruct ions.
 - **Twin Current**: advanced single-screen trial with a longer serpentine tube, a faster
-  four-ion supply, and two deliveries required in each chute. Use both quadrupole nodes
-  to alternate between A and B.
+  four-ion supply, and active warp-thread curtains with narrow safe gaps. Use both
+  quadrupole nodes to reposition between the hazards and alternate between A and B.
 
 The output-balance HUD tracks actual ion entries independently: both chutes target 3
 deliveries across the trials (one each in Level 1, two each in Level 2). Each ion must
@@ -43,6 +43,10 @@ cross the chute opening while moving forward and fit within its opening. Complet
 requires both quotas and normalized chute throughput within tolerance: 25% in Level 1,
 tightening to 15% in Level 2. The meter identifies which chute is over- or under-supplied
 while the weave is in progress.
+
+Level 2 warns of two visible warp-thread curtains before launch. Their collisions are
+swept against the ion's path; a strike ends the ion's run and applies the standard
+50-point non-escape penalty. Level 1 has no active thread hazards.
 
 ## Game systems
 
