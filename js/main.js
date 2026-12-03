@@ -479,12 +479,16 @@ function drawLoom() {
   context.ellipse(438, 451, 257, 18, 0, 0, Math.PI * 2);
   context.fill();
 
+  const heddleOffset = VisualEffects.reducedMotion
+    ? 0
+    : Math.sin(VisualEffects.weaveTime * 1.4) * 1.2;
+
   drawWood(216, 115, 34, 340, 5);
   drawWood(625, 115, 34, 340, 5);
   drawWood(202, 111, 470, 29, 6);
   drawWood(222, 418, 432, 29, 6);
-  drawWood(232, 146, 12, 49, 3);
-  drawWood(631, 146, 12, 49, 3);
+  drawWood(232, 146 + heddleOffset, 12, 49, 3);
+  drawWood(631, 146 - heddleOffset, 12, 49, 3);
 
   for (const x of [225, 642]) {
     drawBolt(x, 128);
@@ -529,8 +533,11 @@ function drawLoom() {
     context.stroke();
   }
 
+  const motifPulse = VisualEffects.reducedMotion
+    ? 0.8
+    : 0.72 + 0.14 * Math.sin(VisualEffects.weaveTime * 1.8);
   for (let x = 313; x < 603; x += 48) {
-    context.strokeStyle = "rgb(235 197 125 / 80%)";
+    context.strokeStyle = `rgb(235 197 125 / ${Math.round(motifPulse * 100)}%)`;
     context.lineWidth = 2;
     context.beginPath();
     context.moveTo(x, 206);
@@ -539,7 +546,7 @@ function drawLoom() {
     context.lineTo(x - 18, 226);
     context.closePath();
     context.stroke();
-    context.fillStyle = "rgb(234 192 119 / 80%)";
+    context.fillStyle = `rgb(234 192 119 / ${Math.round(motifPulse * 100)}%)`;
     context.beginPath();
     context.arc(x, 226, 3, 0, Math.PI * 2);
     context.fill();
@@ -550,6 +557,40 @@ function drawLoom() {
     context.lineTo(x - 14, 344);
     context.closePath();
     context.stroke();
+  }
+
+  if (!VisualEffects.reducedMotion) {
+    const weavePhase = VisualEffects.weaveTime * 0.22;
+    for (const band of [
+      { y: 222, offset: 0, dir: 1 },
+      { y: 286, offset: 0.48, dir: -1 },
+      { y: 350, offset: 0.24, dir: 1 },
+    ]) {
+      const progress = (weavePhase + band.offset) % 1;
+      const centerX = band.dir > 0
+        ? 260 + progress * 372
+        : 632 - progress * 372;
+      const shimmer = context.createLinearGradient(centerX - 28, band.y, centerX + 28, band.y);
+      shimmer.addColorStop(0, "rgb(245 212 145 / 0%)");
+      shimmer.addColorStop(0.5, "rgb(245 212 145 / 22%)");
+      shimmer.addColorStop(1, "rgb(245 212 145 / 0%)");
+      context.strokeStyle = shimmer;
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(centerX - 28, band.y);
+      context.lineTo(centerX + 28, band.y);
+      context.stroke();
+    }
+
+    const shuttleCycle = (VisualEffects.weaveTime * 0.18) % 2;
+    const shuttleProgress = shuttleCycle <= 1 ? shuttleCycle : 2 - shuttleCycle;
+    const shuttleEase = shuttleProgress * shuttleProgress * (3 - 2 * shuttleProgress);
+    const shuttleX = 296 + shuttleEase * 300;
+    context.globalAlpha = 0.62;
+    roundedRect(shuttleX - 11, 372, 22, 6, 3, "#a8703f", "#efc889");
+    context.fillStyle = "#f4dfad";
+    context.fillRect(shuttleX - 5, 374, 10, 2);
+    context.globalAlpha = 1;
   }
   context.restore();
 
@@ -587,8 +628,15 @@ function drawIonSystem() {
   roundedRect(82, 415, 120, 21, 4, "#1c252c", "#56606a");
   context.fillStyle = "#e1a95e";
   context.fillRect(94, 420, 39, 4);
+  const emitterCharging = GameState.current === "playing" && Ions.active.length === 0;
+  const chargeGlow = emitterCharging && !VisualEffects.reducedMotion
+    ? 0.55 + 0.35 * Math.sin(VisualEffects.uiTime * 5)
+    : 1;
+  context.save();
+  context.globalAlpha = chargeGlow;
   context.fillStyle = "#80d9d4";
   context.fillRect(94, 427, 72, 3);
+  context.restore();
   drawBolt(82, 426);
   drawBolt(202, 426);
 
@@ -602,6 +650,14 @@ function drawIonSystem() {
   );
   context.restore();
 
+  const beaconAlpha = VisualEffects.reducedMotion
+    ? 0.18
+    : 0.14 + 0.1 * Math.sin(VisualEffects.weaveTime * 2.6);
+  context.fillStyle = `rgb(169 246 232 / ${Math.round(beaconAlpha * 100)}%)`;
+  context.beginPath();
+  context.arc(211, 397, 8, 0, Math.PI * 2);
+  context.arc(691, 345, 8, 0, Math.PI * 2);
+  context.fill();
   context.fillStyle = "#a9f6e8";
   context.beginPath();
   context.arc(211, 397, 4, 0, Math.PI * 2);
@@ -615,6 +671,10 @@ function drawFieldNode(index) {
   const centerX = Settings.nodeCenters[index];
   const node = QuadrupoleFields.allNodes[index];
   const selected = index === QuadrupoleFields.activeNodeIndex;
+  const nodePulse = VisualEffects.nodePulse(index);
+  const ionInNode = Ions.active.some(
+    (ion) => !ion.inWindingTube && Math.abs(ion.x - centerX) <= Settings.nodeHalfWidth,
+  );
 
   roundedRect(
     centerX - 29,
@@ -625,6 +685,49 @@ function drawFieldNode(index) {
     "rgb(19 29 40 / 88%)",
     selected ? "#f0c77d" : "#536371",
   );
+
+  if (nodePulse > 0 || ionInNode) {
+    context.save();
+    context.globalAlpha = Math.max(nodePulse * 0.35, ionInNode ? 0.24 : 0);
+    roundedRect(
+      centerX - 31,
+      253,
+      62,
+      108,
+      8,
+      null,
+      node.direction < 0 ? "#f2c56e" : "#81d6d4",
+    );
+    context.restore();
+  }
+
+  context.save();
+  context.beginPath();
+  context.rect(centerX - 24, 260, 48, 84);
+  context.clip();
+  const fieldColor = node.direction < 0 ? "#f2c56e" : "#81d6d4";
+  const poleRatio = node.activePoleCount / 4;
+  const fieldAlpha = (selected ? 0.14 : 0.08)
+    + poleRatio * node.strength * 0.09
+    + (ionInNode ? 0.09 : 0);
+  const driftPhase = VisualEffects.reducedMotion
+    ? 0.5
+    : ((VisualEffects.weaveTime * (0.45 + node.strength * 0.35)) % 1);
+  context.strokeStyle = fieldColor;
+  context.globalAlpha = Math.min(0.34, fieldAlpha);
+  context.lineWidth = 1;
+  for (let slot = 0; slot < 3; slot += 1) {
+    const progress = (slot / 3 + (node.direction < 0 ? 1 - driftPhase : driftPhase)) % 1;
+    const chevronY = 268 + progress * 68;
+    const tipY = chevronY + node.direction * 4;
+    context.beginPath();
+    context.moveTo(centerX - 9, chevronY);
+    context.lineTo(centerX, tipY);
+    context.lineTo(centerX + 9, chevronY);
+    context.stroke();
+  }
+  context.restore();
+
   roundedRect(
     centerX - 27,
     234,
@@ -729,18 +832,54 @@ function drawQuadrupole() {
     pathContext.lineTo(900, 324);
   }, "#73c7ce");
 
+  if (GameState.current === "playing" && !VisualEffects.reducedMotion) {
+    const targetChute = Levels.current.targetChute;
+    const isTargetA = targetChute === "A";
+    const flowPhase = (VisualEffects.weaveTime * 0.9) % 1;
+    const pulseX = 857 + flowPhase * 28;
+    const pulseY = isTargetA ? 285 : 324;
+    context.save();
+    context.globalAlpha = 0.32 * Math.sin(flowPhase * Math.PI);
+    context.fillStyle = isTargetA ? "#ffe09a" : "#a9f6e8";
+    context.beginPath();
+    context.arc(pulseX, pulseY, 3, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+
+  const outputCounts = OutputBalance.snapshot().counts;
+  const chuteAPulse = VisualEffects.chutePulse("A");
+  const chuteBPulse = VisualEffects.chutePulse("B");
+  const drawChuteGlow = (y, pulse, color) => {
+    if (!pulse) {
+      return;
+    }
+    context.save();
+    context.globalAlpha = (1 - pulse.progress) * 0.42;
+    roundedRect(884, y, 56, 53, 6, color, "#fff0ce");
+    context.restore();
+  };
+
   roundedRect(884, 242, 56, 53, 6, "#2a3340", "#d1a36a");
   roundedRect(884, 311, 56, 53, 6, "#2a3340", "#87bdc0");
+  drawChuteGlow(242, chuteAPulse, chuteAPulse?.success ? "#f0c77d" : "#ff746d");
+  drawChuteGlow(311, chuteBPulse, chuteBPulse?.success ? "#73c7ce" : "#ff746d");
   roundedRect(892, 250, 40, 37, 4, "#202b37", "#576776");
   roundedRect(892, 319, 40, 37, 4, "#202b37", "#576776");
-  context.fillStyle = "rgb(240 195 113 / 82%)";
+  context.fillStyle = chuteAPulse ? "rgb(255 227 156 / 96%)" : "rgb(240 195 113 / 82%)";
   context.fillRect(901, 261, 22, 3);
-  context.fillStyle = "rgb(120 218 218 / 82%)";
+  context.fillStyle = chuteBPulse ? "rgb(174 247 242 / 96%)" : "rgb(120 218 218 / 82%)";
   context.fillRect(901, 330, 22, 3);
+  for (let pip = 0; pip < 3; pip += 1) {
+    context.fillStyle = pip < outputCounts.A ? "#f0c77d" : "#303d4b";
+    context.fillRect(901 + pip * 8, 289, 5, 2);
+    context.fillStyle = pip < outputCounts.B ? "#73c7ce" : "#303d4b";
+    context.fillRect(901 + pip * 8, 358, 5, 2);
+  }
   context.fillStyle = "#f0d7ae";
   context.font = "700 7px system-ui, sans-serif";
-  context.fillText("A", 912, 280);
-  context.fillText("B", 912, 349);
+  context.fillText("A", 912, 276);
+  context.fillText("B", 912, 345);
 }
 
 function drawWorkLamp() {
@@ -884,6 +1023,196 @@ const GameState = (() => {
     reset() {
       current = "title";
       elapsed = 0;
+    },
+  };
+})();
+
+const VisualEffects = (() => {
+  const motionQuery = typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-reduced-motion: reduce)")
+    : null;
+  const maxParticles = 24;
+  let weaveTime = 0;
+  let uiTime = 0;
+  let lastState = "title";
+  let overlayTimer = 1;
+  const overlayDuration = 0.22;
+  let veilAlpha = 0;
+  let veilDuration = 0.25;
+  let veilTimer = 0;
+  const nodePulses = [0, 0];
+  const chutePulses = {
+    A: { timer: 0, duration: 0.65, success: true },
+    B: { timer: 0, duration: 0.65, success: true },
+  };
+  let particles = [];
+
+  function isReducedMotion() {
+    return Boolean(motionQuery && motionQuery.matches);
+  }
+
+  function spawnBurst(x, y, count, color, speedMin, speedMax, life) {
+    if (isReducedMotion()) {
+      return;
+    }
+    for (let index = 0; index < count; index += 1) {
+      if (particles.length >= maxParticles) {
+        particles.shift();
+      }
+      const angle = (Math.PI * 2 * index) / count + (index % 2) * 0.25;
+      const speed = speedMin + ((index * 37) % 100) / 100 * (speedMax - speedMin);
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        age: 0,
+        life,
+        radius: 1.8 + (index % 2) * 0.9,
+        color,
+      });
+    }
+  }
+
+  return {
+    get reducedMotion() {
+      return isReducedMotion();
+    },
+    get weaveTime() {
+      return weaveTime;
+    },
+    get uiTime() {
+      return uiTime;
+    },
+    get overlayProgress() {
+      if (isReducedMotion()) {
+        return 1;
+      }
+      const raw = Math.min(1, overlayTimer / overlayDuration);
+      return 1 - ((1 - raw) ** 3);
+    },
+    nodePulse(index) {
+      return Math.max(0, Math.min(1, nodePulses[index] / 0.35));
+    },
+    chutePulse(chute) {
+      const entry = chutePulses[chute];
+      if (!entry || entry.timer <= 0) {
+        return null;
+      }
+      return {
+        progress: 1 - entry.timer / entry.duration,
+        success: entry.success,
+      };
+    },
+    triggerNodePulse(index) {
+      if (index >= 0 && index < nodePulses.length && !isReducedMotion()) {
+        nodePulses[index] = 0.35;
+      }
+    },
+    triggerFocus(x, y, chute) {
+      spawnBurst(x, y, 6, chute === "A" ? "#f2cb82" : "#8ad8d0", 24, 52, 0.4);
+    },
+    triggerChutePulse(chute, success) {
+      if (!chutePulses[chute]) {
+        return;
+      }
+      chutePulses[chute] = {
+        timer: chutePulses[chute].duration,
+        duration: 0.65,
+        success,
+      };
+    },
+    triggerDeliveryBurst(x, y, chute) {
+      spawnBurst(x, y, 10, chute === "A" ? "#f0c77d" : "#80d9d4", 30, 74, 0.55);
+    },
+    triggerImpactBurst(x, y) {
+      spawnBurst(x, y, 10, "#ff8b7d", 28, 70, 0.48);
+    },
+    update(deltaTime) {
+      const step = Number.isFinite(deltaTime)
+        ? Math.min(Math.max(deltaTime, 0), Settings.maxFrameDelta)
+        : 0;
+      const state = GameState.current;
+      if (state !== lastState) {
+        if (state === "paused" || state === "won" || state === "lost") {
+          overlayTimer = isReducedMotion() ? overlayDuration : 0;
+        } else if (state === "playing" && !isReducedMotion()) {
+          veilAlpha = lastState === "title" ? 0.42 : 0.24;
+          veilDuration = lastState === "title" ? 0.28 : 0.2;
+          veilTimer = veilDuration;
+        }
+        lastState = state;
+      }
+
+      uiTime += step;
+      if (state === "playing" || state === "title") {
+        weaveTime += step;
+      }
+      if (overlayTimer < overlayDuration) {
+        overlayTimer = Math.min(overlayDuration, overlayTimer + step);
+      }
+      if (veilTimer > 0) {
+        veilTimer = Math.max(0, veilTimer - step);
+      }
+      for (let index = 0; index < nodePulses.length; index += 1) {
+        if (nodePulses[index] > 0) {
+          nodePulses[index] = Math.max(0, nodePulses[index] - step);
+        }
+      }
+      for (const chute of ["A", "B"]) {
+        if (chutePulses[chute].timer > 0) {
+          chutePulses[chute].timer = Math.max(0, chutePulses[chute].timer - step);
+        }
+      }
+      if (state !== "paused") {
+        particles = particles.filter((particle) => {
+          particle.age += step;
+          if (particle.age >= particle.life) {
+            return false;
+          }
+          particle.x += particle.vx * step;
+          particle.y += particle.vy * step;
+          particle.vx *= 0.94;
+          particle.vy *= 0.94;
+          return true;
+        });
+      }
+    },
+    renderParticles() {
+      if (particles.length === 0) {
+        return;
+      }
+      context.save();
+      for (const particle of particles) {
+        const lifeRatio = 1 - particle.age / particle.life;
+        context.globalAlpha = lifeRatio * 0.85;
+        context.fillStyle = particle.color;
+        context.beginPath();
+        context.arc(particle.x, particle.y, particle.radius * (0.5 + 0.5 * lifeRatio), 0, Math.PI * 2);
+        context.fill();
+      }
+      context.restore();
+    },
+    renderVeil() {
+      if (veilTimer <= 0 || veilAlpha <= 0 || isReducedMotion()) {
+        return;
+      }
+      const alpha = veilAlpha * (veilTimer / veilDuration);
+      context.save();
+      context.fillStyle = `rgb(9 15 23 / ${alpha.toFixed(3)})`;
+      context.fillRect(0, 0, scene.width, scene.height);
+      context.restore();
+    },
+    reset() {
+      particles = [];
+      nodePulses[0] = 0;
+      nodePulses[1] = 0;
+      chutePulses.A.timer = 0;
+      chutePulses.B.timer = 0;
+      veilTimer = 0;
+      veilAlpha = 0;
+      overlayTimer = overlayDuration;
+      lastState = GameState.current;
     },
   };
 })();
@@ -1045,7 +1374,9 @@ const WarpHazards = (() => {
       return;
     }
 
-    const pulse = 0.7 + 0.3 * Math.sin(GameState.elapsed * 5);
+    const pulse = VisualEffects.reducedMotion
+      ? 0.85
+      : 0.74 + 0.2 * Math.sin(VisualEffects.weaveTime * 4.5);
     context.save();
     roundedRect(693, 212, 166, 14, 4, "rgb(46 31 39 / 94%)", "#c67870");
     context.fillStyle = "#ffd39a";
@@ -1312,6 +1643,7 @@ const QuadrupoleFields = (() => {
       if (Number.isInteger(index) && index >= 0 && index < nodes.length) {
         if (activeNodeIndex !== index) {
           activeNodeIndex = index;
+          VisualEffects.triggerNodePulse(index);
           HUD.notify(`NODE ${index + 1} SELECTED`, "field");
           Sound.play("node");
         }
@@ -1319,6 +1651,7 @@ const QuadrupoleFields = (() => {
     },
     selectNextNode() {
       activeNodeIndex = (activeNodeIndex + 1) % nodes.length;
+      VisualEffects.triggerNodePulse(activeNodeIndex);
       HUD.notify(`NODE ${activeNodeIndex + 1} SELECTED`, "field");
       Sound.play("node");
     },
@@ -1328,6 +1661,7 @@ const QuadrupoleFields = (() => {
           return;
         }
         nodes[activeNodeIndex].direction = direction;
+        VisualEffects.triggerNodePulse(activeNodeIndex);
         HUD.notify(
           `NODE ${activeNodeIndex + 1} · ${direction < 0 ? "UP / CHUTE A" : "DOWN / CHUTE B"}`,
           "field",
@@ -1343,6 +1677,7 @@ const QuadrupoleFields = (() => {
         );
         if (nodes[activeNodeIndex].strength !== nextStrength) {
           nodes[activeNodeIndex].strength = nextStrength;
+          VisualEffects.triggerNodePulse(activeNodeIndex);
           HUD.notify(
             `NODE ${activeNodeIndex + 1} · FIELD ${Math.round(nextStrength * 100)}%`,
             "field",
@@ -1366,6 +1701,7 @@ const QuadrupoleFields = (() => {
         return false;
       }
       node.poles[pole] = !node.poles[pole];
+      VisualEffects.triggerNodePulse(activeNodeIndex);
       HUD.notify(
         `NODE ${activeNodeIndex + 1} · ${pole.toUpperCase()} POLE ${node.poles[pole] ? "ON" : "OFF"}`,
         "field",
@@ -1595,6 +1931,7 @@ const CollisionHandling = {
     ion.state = "lost";
     ion.lossReason = reason;
     Scoring.recordLoss(ion, reason);
+    VisualEffects.triggerImpactBurst(ion.x, ion.y);
     if (reason === "tangled warp threads") {
       HUD.notify("HAZARD COLLISION · ION LOST TO WARP THREADS", "error", 5000);
     } else if (reason.includes("wall") || reason === "left the loom") {
@@ -1639,9 +1976,12 @@ const CollisionHandling = {
       }
       OutputBalance.recordDelivery(ion, chute);
       if (chute !== Levels.current.targetChute) {
+        VisualEffects.triggerChutePulse(chute, false);
         return this.lose(ion, `misrouted to chute ${chute}`);
       }
       Scoring.recordDelivery(ion);
+      VisualEffects.triggerChutePulse(chute, true);
+      VisualEffects.triggerDeliveryBurst(Settings.chuteEntryX, ion.y, chute);
       const output = OutputBalance.snapshot();
       HUD.notify(
         `DELIVERY · CHUTE ${chute} · ${output.counts[chute]}/${output.targets[chute]}`,
@@ -1692,6 +2032,7 @@ const CollisionHandling = {
       );
       if (focusError <= focusBounds.focusTolerance) {
         Scoring.recordFocus(ion, focusError);
+        VisualEffects.triggerFocus(focusBounds.branchEndX, crossingY, Levels.current.targetChute);
         HUD.notify(`ION FOCUSED · ${Levels.current.targetChute} ROUTE`, "success");
       }
     }
@@ -1857,6 +2198,7 @@ const Ions = (() => {
       }
     },
     render() {
+      VisualEffects.renderParticles();
       if (impact) {
         context.save();
         context.strokeStyle = "#ff746d";
@@ -1867,6 +2209,15 @@ const Ions = (() => {
         context.beginPath();
         context.arc(impact.x, impact.y, 13, 0, Math.PI * 2);
         context.stroke();
+        if (!VisualEffects.reducedMotion) {
+          const halo = 0.5 + 0.5 * Math.sin(VisualEffects.uiTime * 4);
+          context.globalAlpha = 0.25 + halo * 0.2;
+          context.lineWidth = 1.2;
+          context.beginPath();
+          context.arc(impact.x, impact.y, 17 + halo * 3, 0, Math.PI * 2);
+          context.stroke();
+        }
+        context.globalAlpha = 1;
         context.beginPath();
         context.arc(impact.x, impact.y, 3, 0, Math.PI * 2);
         context.fill();
@@ -1876,14 +2227,40 @@ const Ions = (() => {
         context.save();
         for (let index = 1; index < ion.trail.length; index += 1) {
           const progress = index / (ion.trail.length - 1);
-          context.globalAlpha = 0.08 + progress * 0.36;
-          context.strokeStyle = "#75d9d0";
-          context.lineWidth = 1 + progress * 2;
+          context.globalAlpha = 0.04 + progress * 0.14;
+          context.strokeStyle = "#a9f6e8";
+          context.lineWidth = 4 + progress * 4;
           context.beginPath();
           context.moveTo(ion.trail[index - 1].x, ion.trail[index - 1].y);
           context.lineTo(ion.trail[index].x, ion.trail[index].y);
           context.stroke();
+
+          context.globalAlpha = 0.1 + progress * 0.42;
+          context.strokeStyle = "#75d9d0";
+          context.lineWidth = 1 + progress * 2.2;
+          context.beginPath();
+          context.moveTo(ion.trail[index - 1].x, ion.trail[index - 1].y);
+          context.lineTo(ion.trail[index].x, ion.trail[index].y);
+          context.stroke();
+
+          if (index % 2 === 0) {
+            context.globalAlpha = 0.14 + progress * 0.3;
+            context.fillStyle = "#f4fff0";
+            context.beginPath();
+            context.arc(ion.trail[index].x, ion.trail[index].y, 1.1 + progress * 1.3, 0, Math.PI * 2);
+            context.fill();
+          }
         }
+        const coronaPulse = VisualEffects.reducedMotion
+          ? 0
+          : Math.sin(VisualEffects.weaveTime * 6) * 0.8;
+        context.globalAlpha = 0.24;
+        context.strokeStyle = "#a9f6e8";
+        context.lineWidth = 1.5;
+        context.beginPath();
+        context.arc(ion.x, ion.y, ion.radius + 5.5 + coronaPulse, 0, Math.PI * 2);
+        context.stroke();
+
         context.globalAlpha = 1;
         context.shadowColor = "#a9f6e8";
         context.shadowBlur = 18;
@@ -2170,6 +2547,13 @@ const HUD = {
     }
 
     if (state === "paused" || state === "won" || state === "lost") {
+      const transition = VisualEffects.overlayProgress;
+      context.save();
+      context.fillStyle = `rgb(9 15 23 / ${(0.3 * transition).toFixed(3)})`;
+      context.fillRect(0, 52, scene.width, scene.height - 52);
+      context.globalAlpha = transition;
+      context.translate(0, (1 - transition) * 7);
+
       const panel = context.createLinearGradient(0, 220, 0, 340);
       panel.addColorStop(0, "rgb(24 34 46 / 96%)");
       panel.addColorStop(1, "rgb(15 23 33 / 97%)");
@@ -2219,6 +2603,7 @@ const HUD = {
         480,
         304,
       );
+      context.restore();
     }
   },
 };
@@ -2298,6 +2683,7 @@ const Renderer = (() => {
     WarpHazards.render();
     drawHud();
     Ions.render();
+    VisualEffects.renderVeil();
     HUD.render();
   }
 
@@ -2360,6 +2746,7 @@ const Game = (() => {
     Scoring.reset();
     OutputBalance.reset();
     HUD.reset();
+    VisualEffects.reset();
     GameLoop.resetClock();
   }
 
@@ -2607,6 +2994,7 @@ const GameLoop = (() => {
 
     GameState.update(deltaTime);
     Ions.update(deltaTime);
+    VisualEffects.update(deltaTime);
     Renderer.render();
 
     if (running) {
