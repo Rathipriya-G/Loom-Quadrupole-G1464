@@ -8,9 +8,20 @@ const Settings = Object.freeze({
   maxFrameDelta: 0.05,
   pixelRatioLimit: 2,
   ionSpeed: 160,
+  ionLaunchDelay: 0.9,
   fieldAcceleration: 100,
-  fieldStartX: 708,
-  fieldEndX: 810,
+  nodeCenters: Object.freeze([727, 787]),
+  nodeHalfWidth: 20,
+  fieldStrengthMin: 0.65,
+  fieldStrengthMax: 1.35,
+  fieldStrengthStep: 0.1,
+  defaultFieldStrength: 1,
+  poleLayout: Object.freeze({
+    top: Object.freeze({ x: -12, y: -42, width: 24, height: 14 }),
+    right: Object.freeze({ x: 13, y: -14, width: 12, height: 28 }),
+    bottom: Object.freeze({ x: -12, y: 28, width: 24, height: 14 }),
+    left: Object.freeze({ x: -25, y: -14, width: 12, height: 28 }),
+  }),
   chuteEntryX: 884,
   chuteBounds: Object.freeze({
     A: Object.freeze({ min: 242, max: 295 }),
@@ -363,6 +374,62 @@ function drawIonSystem() {
   context.fill();
 }
 
+function drawFieldNode(index) {
+  const centerX = Settings.nodeCenters[index];
+  const node = QuadrupoleFields.allNodes[index];
+  const selected = index === QuadrupoleFields.activeNodeIndex;
+
+  roundedRect(
+    centerX - 29,
+    255,
+    58,
+    104,
+    7,
+    "rgb(19 29 40 / 88%)",
+    selected ? "#f0c77d" : "#536371",
+  );
+  context.textAlign = "center";
+  context.fillStyle = selected ? "#f0d7ae" : "#9cabb1";
+  context.font = "700 7px system-ui, sans-serif";
+  context.fillText(`NODE ${index + 1}`, centerX, 253);
+
+  for (const [pole, position] of Object.entries(Settings.poleLayout)) {
+    const x = centerX + position.x;
+    const y = 302 + position.y;
+    const active = node.poles[pole];
+    const positive = QuadrupoleFields.polePolarity(index, pole) > 0;
+    const color = positive ? "#d98361" : "#69b9c3";
+    const fill = context.createLinearGradient(x, y, x + position.width, y + position.height);
+    fill.addColorStop(0, active ? color : "#58616a");
+    fill.addColorStop(1, active ? "#293643" : "#323a43");
+
+    context.save();
+    if (active && selected) {
+      context.shadowColor = color;
+      context.shadowBlur = 7;
+    }
+    roundedRect(
+      x,
+      y,
+      position.width,
+      position.height,
+      3,
+      fill,
+      active ? "#e5d0aa" : "#66717b",
+    );
+    context.restore();
+
+    context.fillStyle = active ? "#fff0d0" : "#89969c";
+    context.font = "700 8px system-ui, sans-serif";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(positive ? "+" : "−", x + position.width / 2, y + position.height / 2);
+  }
+
+  drawBolt(centerX - 23, 350);
+  drawBolt(centerX + 23, 350);
+}
+
 function drawQuadrupole() {
   context.fillStyle = "rgb(6 10 16 / 32%)";
   context.beginPath();
@@ -372,44 +439,19 @@ function drawQuadrupole() {
   roundedRect(687, 229, 141, 146, 13, "#222b35", "#ae8a5e");
   roundedRect(696, 238, 123, 128, 9, "#151e29", "#536371");
 
-  const pole = context.createLinearGradient(0, 248, 0, 356);
-  pole.addColorStop(0, "#c5a276");
-  pole.addColorStop(0.22, "#70563e");
-  pole.addColorStop(0.55, "#39485a");
-  pole.addColorStop(1, "#b08a5d");
-  roundedRect(728, 249, 57, 22, 5, pole, "#e1bd83");
-  roundedRect(728, 334, 57, 22, 5, pole, "#e1bd83");
-  roundedRect(708, 280, 23, 45, 5, pole, "#e1bd83");
-  roundedRect(782, 280, 23, 45, 5, pole, "#e1bd83");
-
-  for (let i = 0; i < 5; i += 1) {
-    context.strokeStyle = i % 2 === 0 ? "#da7659" : "#6b9eb0";
-    context.lineWidth = 3;
-    context.beginPath();
-    context.moveTo(734 + i * 10, 251);
-    context.lineTo(734 + i * 10, 269);
-    context.moveTo(734 + i * 10, 336);
-    context.lineTo(734 + i * 10, 354);
-    context.stroke();
-  }
-
   context.save();
-  context.shadowColor = "rgb(255 196 104 / 75%)";
-  context.shadowBlur = 15;
-  context.strokeStyle = "#ffd181";
-  context.lineWidth = 3;
+  context.shadowColor = "rgb(255 196 104 / 55%)";
+  context.shadowBlur = 8;
+  context.strokeStyle = "rgb(255 209 129 / 78%)";
+  context.lineWidth = 2;
   context.beginPath();
-  context.moveTo(704, 302);
-  context.lineTo(810, 302);
+  context.moveTo(697, 302);
+  context.lineTo(817, 302);
   context.stroke();
   context.restore();
-  context.fillStyle = "#fff0be";
-  context.beginPath();
-  context.arc(758, 302, 5, 0, Math.PI * 2);
-  context.fill();
 
-  for (const [x, y] of [[704, 246], [810, 246], [704, 358], [810, 358]]) {
-    drawBolt(x, y);
+  for (let index = 0; index < Settings.nodeCenters.length; index += 1) {
+    drawFieldNode(index);
   }
 
   roundedRect(713, 382, 87, 30, 5, "#343b42", "#ad8959");
@@ -621,25 +663,122 @@ const Levels = (() => {
 })();
 
 const QuadrupoleFields = (() => {
-  let polarity = Settings.defaultFieldPolarity;
+  const poleNames = ["top", "right", "bottom", "left"];
+  const poleSigns = { top: 1, right: -1, bottom: 1, left: -1 };
+  let nodes = createNodes();
+  let activeNodeIndex = 0;
+
+  function createNodes() {
+    return Settings.nodeCenters.map(() => ({
+      direction: Settings.defaultFieldPolarity,
+      strength: Settings.defaultFieldStrength,
+      poles: { top: true, right: true, bottom: true, left: true },
+    }));
+  }
+
+  function snapshotNode(index) {
+    const node = nodes[index];
+    return Object.freeze({
+      index: index + 1,
+      direction: node.direction,
+      strength: node.strength,
+      poles: Object.freeze({ ...node.poles }),
+      activePoleCount: poleNames.filter((pole) => node.poles[pole]).length,
+    });
+  }
 
   return {
-    get polarity() {
-      return polarity;
+    get activeNodeIndex() {
+      return activeNodeIndex;
+    },
+    get activeNode() {
+      return snapshotNode(activeNodeIndex);
+    },
+    get allNodes() {
+      return Object.freeze(nodes.map((_, index) => snapshotNode(index)));
+    },
+    selectNode(index) {
+      if (Number.isInteger(index) && index >= 0 && index < nodes.length) {
+        activeNodeIndex = index;
+      }
+    },
+    selectNextNode() {
+      activeNodeIndex = (activeNodeIndex + 1) % nodes.length;
     },
     setDirection(direction) {
       if (direction === -1 || direction === 1) {
-        polarity = direction;
+        nodes[activeNodeIndex].direction = direction;
       }
+    },
+    adjustStrength(amount) {
+      const node = nodes[activeNodeIndex];
+      node.strength = Math.min(
+        Settings.fieldStrengthMax,
+        Math.max(
+          Settings.fieldStrengthMin,
+          Math.round((node.strength + amount) * 100) / 100,
+        ),
+      );
+    },
+    togglePole(pole) {
+      const node = nodes[activeNodeIndex];
+      if (!poleNames.includes(pole)) {
+        return false;
+      }
+      if (node.poles[pole] && poleNames.filter((name) => node.poles[name]).length === 1) {
+        return false;
+      }
+      node.poles[pole] = !node.poles[pole];
+      return true;
+    },
+    polePolarity(nodeIndex, pole) {
+      return nodes[nodeIndex].direction * poleSigns[pole];
+    },
+    hitTest(x, y) {
+      for (let index = 0; index < nodes.length; index += 1) {
+        const centerX = Settings.nodeCenters[index];
+        for (const [pole, position] of Object.entries(Settings.poleLayout)) {
+          const poleX = centerX + position.x;
+          const poleY = 302 + position.y;
+          if (
+            x >= poleX
+            && x <= poleX + position.width
+            && y >= poleY
+            && y <= poleY + position.height
+          ) {
+            return { nodeIndex: index, pole };
+          }
+        }
+        if (x >= centerX - 29 && x <= centerX + 29 && y >= 255 && y <= 359) {
+          return { nodeIndex: index, pole: null };
+        }
+      }
+      return null;
     },
     accelerationFor(ion) {
-      if (ion.x < Settings.fieldStartX || ion.x > Settings.fieldEndX) {
-        return 0;
+      let acceleration = 0;
+      for (let index = 0; index < nodes.length; index += 1) {
+        const node = nodes[index];
+        const distance = Math.abs(ion.x - Settings.nodeCenters[index]);
+        if (distance > Settings.nodeHalfWidth) {
+          continue;
+        }
+        const activePoleCount = poleNames.filter((pole) => node.poles[pole]).length;
+        if (activePoleCount === 0) {
+          continue;
+        }
+        const edge = Math.min(1, (Settings.nodeHalfWidth - distance) / 4);
+        acceleration += node.direction
+          * Settings.fieldAcceleration
+          * node.strength
+          * (activePoleCount / poleNames.length)
+          * edge;
       }
-      return polarity * Settings.fieldAcceleration;
+      return acceleration;
     },
     reset() {
-      polarity = Settings.defaultFieldPolarity;
+      nodes = createNodes();
+      activeNodeIndex = 0;
     },
   };
 })();
@@ -749,6 +888,10 @@ const Ions = (() => {
     get active() {
       return active;
     },
+    queueLaunch() {
+      active = [];
+      launchDelay = Settings.ionLaunchDelay;
+    },
     launch() {
       const level = Levels.current;
       launchDelay = 0;
@@ -775,7 +918,7 @@ const Ions = (() => {
         return result === "active";
       });
       if (queueNextIon) {
-        launchDelay = 0.8;
+        launchDelay = Settings.ionLaunchDelay;
       }
       if (active.length === 0 && launchDelay > 0) {
         launchDelay = Math.max(0, launchDelay - deltaTime);
@@ -812,17 +955,52 @@ const Ions = (() => {
 const HUD = {
   render() {
     const state = GameState.current;
-    const isUp = QuadrupoleFields.polarity < 0;
-
-    roundedRect(421, 12, 151, 28, 6, "#293440", "#465463");
+    const node = QuadrupoleFields.activeNode;
+    const isUp = node.direction < 0;
+    roundedRect(405, 12, 281, 28, 6, "#293440", "#465463");
     context.textAlign = "left";
     context.textBaseline = "middle";
     context.fillStyle = "#dbe6df";
-    context.font = "600 9px system-ui, sans-serif";
-    context.fillText("FIELD", 433, 26);
+    context.font = "700 8px system-ui, sans-serif";
+    context.fillText(`NODE ${node.index}`, 414, 26);
+
+    const poleLabels = { top: "T", right: "R", bottom: "B", left: "L" };
+    for (const [index, pole] of ["top", "right", "bottom", "left"].entries()) {
+      const x = 458 + index * 16;
+      const active = node.poles[pole];
+      const positive = QuadrupoleFields.polePolarity(node.index - 1, pole) > 0;
+      const poleColor = positive ? "#d98361" : "#69b9c3";
+      roundedRect(
+        x,
+        17,
+        13,
+        18,
+        3,
+        active ? poleColor : "#414c57",
+        active ? "#f0d7ae" : "#65717b",
+      );
+      context.textAlign = "center";
+      context.fillStyle = active ? "#17212b" : "#a5b1b5";
+      context.font = "700 7px system-ui, sans-serif";
+      context.fillText(poleLabels[pole], x + 6.5, 26);
+    }
+
+    context.textAlign = "left";
     context.fillStyle = isUp ? "#e4b45e" : "#73c7ce";
-    context.font = "700 11px system-ui, sans-serif";
-    context.fillText(`${isUp ? "↑" : "↓"}  CHUTE ${isUp ? "A" : "B"}`, 472, 26);
+    context.font = "700 9px system-ui, sans-serif";
+    context.fillText(`${isUp ? "↑ A" : "↓ B"}`, 529, 26);
+    roundedRect(566, 21, 48, 10, 4, "#17212b", "#586674");
+    context.fillStyle = isUp ? "#d98361" : "#69b9c3";
+    context.fillRect(
+      568,
+      23,
+      44 * ((node.strength - Settings.fieldStrengthMin)
+        / (Settings.fieldStrengthMax - Settings.fieldStrengthMin)),
+      6,
+    );
+    context.fillStyle = "#e7eee9";
+    context.font = "700 8px system-ui, sans-serif";
+    context.fillText(`${Math.round(node.strength * 100)}%`, 620, 26);
 
     if (state === "playing") {
       const level = Levels.current;
@@ -830,9 +1008,12 @@ const HUD = {
       context.fillStyle = "#dce6df";
       context.font = "600 8px system-ui, sans-serif";
       context.textAlign = "center";
+      const ionStatus = Ions.active.length === 0
+        ? "ION CHARGING"
+        : `ION ${level.deliveryNumber}/${level.deliveryCount}`;
       context.fillText(
-        `${level.name.toUpperCase()}  ·  ION ${level.deliveryNumber}/${level.deliveryCount}` +
-          ` → CHUTE ${level.targetChute}  ·  ↑ / ↓ OR CLICK POLES`,
+        `${level.name.toUpperCase()}  ·  ${ionStatus}` +
+          ` → ${level.targetChute}  ·  TAB NODE  ·  ↑ / ↓ FIELD  ·  + / − POWER`,
         480,
         492,
       );
@@ -948,7 +1129,7 @@ const Game = (() => {
   function start() {
     if (GameState.current === "won" && Levels.advanceLevel()) {
       if (GameState.transition("playing")) {
-        Ions.launch();
+        Ions.queueLaunch();
         Sound.play("toggle");
       }
       return;
@@ -957,7 +1138,7 @@ const Game = (() => {
       reset();
     }
     if (GameState.transition("playing")) {
-      Ions.launch();
+      Ions.queueLaunch();
       Sound.play("toggle");
     }
   }
@@ -998,8 +1179,17 @@ const Game = (() => {
       deliveryNumber: Levels.current.deliveryNumber,
       deliveryCount: Levels.current.deliveryCount,
       hasNextLevel: Levels.hasNextLevel,
-      fieldPolarity: QuadrupoleFields.polarity,
+      activeNode: QuadrupoleFields.activeNode,
+      nodes: QuadrupoleFields.allNodes,
+      fieldPolarity: QuadrupoleFields.activeNode.direction,
+      fieldStrength: QuadrupoleFields.activeNode.strength,
       activeIons: Ions.active.length,
+      ions: Object.freeze(Ions.active.map((ion) => Object.freeze({
+        x: ion.x,
+        y: ion.y,
+        vx: ion.vx,
+        vy: ion.vy,
+      }))),
       soundEnabled: Sound.enabled,
     });
   }
@@ -1018,23 +1208,52 @@ const Input = (() => {
       return;
     }
 
-    if (["ArrowUp", "ArrowDown", "Enter", " "].includes(event.key)) {
-      event.preventDefault();
-    }
+    const key = event.key.toLowerCase();
+    const canTuneField = GameState.current === "playing" || GameState.current === "paused";
 
-    if (event.key === "ArrowUp") {
-      QuadrupoleFields.setDirection(-1);
-    } else if (event.key === "ArrowDown") {
-      QuadrupoleFields.setDirection(1);
-    } else if (event.key === "Escape" || event.key.toLowerCase() === "p") {
+    if (canTuneField && event.key === "Tab") {
+      event.preventDefault();
+      QuadrupoleFields.selectNextNode();
+      return;
+    }
+    if (canTuneField && (event.key === "1" || event.key === "2")) {
+      event.preventDefault();
+      QuadrupoleFields.selectNode(Number(event.key) - 1);
+      return;
+    }
+    if (canTuneField && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+      event.preventDefault();
+      QuadrupoleFields.setDirection(event.key === "ArrowUp" ? -1 : 1);
+      return;
+    }
+    if (canTuneField && (event.key === "+" || (event.key === "=" && event.shiftKey))) {
+      event.preventDefault();
+      QuadrupoleFields.adjustStrength(Settings.fieldStrengthStep);
+      return;
+    }
+    if (canTuneField && ["-", "_"].includes(event.key)) {
+      event.preventDefault();
+      QuadrupoleFields.adjustStrength(-Settings.fieldStrengthStep);
+      return;
+    }
+    const poleKeys = { w: "top", d: "right", s: "bottom", a: "left" };
+    if (canTuneField && poleKeys[key]) {
+      QuadrupoleFields.togglePole(poleKeys[key]);
+      return;
+    }
+    if (event.key === "Escape" || key === "p") {
       if (GameState.current === "playing") {
         Game.pause();
       } else if (GameState.current === "paused") {
         Game.resume();
       }
-    } else if (event.key.toLowerCase() === "r") {
+      return;
+    }
+    if (key === "r") {
       Game.reset();
-    } else if (event.key === "Enter" || event.code === "Space") {
+      return;
+    }
+    if (event.key === "Enter" || event.code === "Space") {
       if (GameState.current === "title") {
         Game.start();
       } else if (GameState.current === "paused") {
@@ -1048,18 +1267,28 @@ const Input = (() => {
   function onCanvasClick(event) {
     if (GameState.current === "title") {
       Game.start();
+      return;
+    }
+
+    if (GameState.current !== "playing" && GameState.current !== "paused") {
+      return;
+    }
+
+    const bounds = container.getBoundingClientRect();
+    const scale = Math.min(bounds.width / scene.width, bounds.height / scene.height);
+    const offsetX = (bounds.width - scene.width * scale) / 2;
+    const offsetY = (bounds.height - scene.height * scale) / 2;
+    const x = (event.clientX - bounds.left - offsetX) / scale;
+    const y = (event.clientY - bounds.top - offsetY) / scale;
+    const hit = QuadrupoleFields.hitTest(x, y);
+    if (hit) {
+      QuadrupoleFields.selectNode(hit.nodeIndex);
+      if (hit.pole) {
+        QuadrupoleFields.togglePole(hit.pole);
+      }
+      canvas.focus({ preventScroll: true });
     } else if (GameState.current === "paused") {
       Game.resume();
-    } else if (GameState.current === "playing") {
-      const bounds = container.getBoundingClientRect();
-      const scale = Math.min(bounds.width / scene.width, bounds.height / scene.height);
-      const offsetX = (bounds.width - scene.width * scale) / 2;
-      const offsetY = (bounds.height - scene.height * scale) / 2;
-      const x = (event.clientX - bounds.left - offsetX) / scale;
-      const y = (event.clientY - bounds.top - offsetY) / scale;
-      if (x >= 687 && x <= 828 && y >= 229 && y <= 375) {
-        QuadrupoleFields.setDirection(y < 302 ? -1 : 1);
-      }
     }
   }
 

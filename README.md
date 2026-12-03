@@ -16,8 +16,11 @@ title and controls screens.
 - **Controls**: open the field guide and keyboard/mouse instructions
 - **Sound**: toggle synthesized game tones on or off
 - **Enter** or **Space**: begin, resume, continue, or weave again
-- **Up / Down**: tune the quadrupole field toward chute A / B
-- **Mouse**: click the upper or lower quadrupole pole to tune its field
+- **1 / 2** or **Tab**: select a quadrupole node
+- **Up / Down**: set the selected node's field direction
+- **+ / -**: adjust the selected node's field strength
+- **W / D / S / A**: toggle its top / right / bottom / left pole
+- **Mouse**: click a node to select it or a pole to toggle it
 - **Escape** or **P**: pause or resume
 - **R**: reset to the title screen
 
@@ -29,5 +32,7 @@ title and controls screens.
 ## Game systems
 
 `js/main.js` keeps the project dependency-free and groups the game into settings, state,
-level, input, ion, field, collision, HUD, renderer, and animation-loop systems. The
-`LoomGame.getSnapshot()` browser API provides a read-only view of the current state.
+level, input, ion, field, collision, HUD, renderer, and animation-loop systems. Each of the
+two field nodes has four independently switchable alternating poles and an adjustable
+strength. The `LoomGame.getSnapshot()` browser API provides a read-only view of the current
+state and node settings.
