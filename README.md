@@ -34,5 +34,7 @@ title and controls screens.
 `js/main.js` keeps the project dependency-free and groups the game into settings, state,
 level, input, ion, field, collision, HUD, renderer, and animation-loop systems. Each of the
 two field nodes has four independently switchable alternating poles and an adjustable
-strength. The `LoomGame.getSnapshot()` browser API provides a read-only view of the current
-state and node settings.
+strength. Ions have bounded drift and field-driven motion, damping, a capped motion trail,
+and guarded traveling/delivered/lost lifecycle states; only one ion can be active at a time.
+The `LoomGame.getSnapshot()` browser API provides a read-only view of the current state,
+node settings, and active ion properties.

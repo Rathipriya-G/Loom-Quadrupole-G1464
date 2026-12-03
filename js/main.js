@@ -8,8 +8,16 @@ const Settings = Object.freeze({
   maxFrameDelta: 0.05,
   pixelRatioLimit: 2,
   ionSpeed: 160,
+  ionMinimumDrift: 80,
+  ionMaximumSpeed: 240,
+  ionDamping: 0.06,
+  ionMaximumLifetime: 6,
   ionLaunchDelay: 0.9,
   fieldAcceleration: 100,
+  fieldAccelerationLimit: 160,
+  ionMaximumCount: 1,
+  ionTrailSampleInterval: 0.035,
+  ionTrailMaximumPoints: 14,
   nodeCenters: Object.freeze([727, 787]),
   nodeHalfWidth: 20,
   fieldStrengthMin: 0.65,
@@ -774,7 +782,10 @@ const QuadrupoleFields = (() => {
           * (activePoleCount / poleNames.length)
           * edge;
       }
-      return acceleration;
+      return Math.max(
+        -Settings.fieldAccelerationLimit,
+        Math.min(Settings.fieldAccelerationLimit, acceleration),
+      );
     },
     reset() {
       nodes = createNodes();
@@ -851,16 +862,39 @@ const Sound = (() => {
 })();
 
 const CollisionHandling = {
+  lose(ion) {
+    if (ion.state !== "traveling") {
+      return "complete";
+    }
+    ion.state = "lost";
+    if (GameState.current === "playing") {
+      GameState.transition("lost");
+      Sound.play("lost");
+    }
+    return "complete";
+  },
   resolveIon(ion) {
+    if (ion.state !== "traveling" || GameState.current !== "playing") {
+      return "complete";
+    }
+    if (
+      !Number.isFinite(ion.x)
+      || !Number.isFinite(ion.y)
+      || !Number.isFinite(ion.vx)
+      || !Number.isFinite(ion.vy)
+      || ion.age >= Settings.ionMaximumLifetime
+    ) {
+      return this.lose(ion);
+    }
+
     if (ion.x >= Settings.chuteEntryX) {
       const chute = Object.entries(Settings.chuteBounds).find(
         ([, bounds]) => ion.y >= bounds.min && ion.y <= bounds.max,
       );
       if (!chute || chute[0] !== Levels.current.targetChute) {
-        GameState.transition("lost");
-        Sound.play("lost");
-        return "complete";
+        return this.lose(ion);
       }
+      ion.state = "delivered";
       if (Levels.advanceDelivery()) {
         Sound.play("delivery");
         return "advance";
@@ -871,9 +905,7 @@ const CollisionHandling = {
     }
 
     if (ion.x > scene.width - ion.radius || ion.y < 205 || ion.y > 408) {
-      GameState.transition("lost");
-      Sound.play("lost");
-      return "complete";
+      return this.lose(ion);
     }
 
     return "active";
@@ -884,6 +916,38 @@ const Ions = (() => {
   let active = [];
   let launchDelay = 0;
 
+  function addTrailPoint(ion) {
+    ion.trail.push({ x: ion.x, y: ion.y });
+    if (ion.trail.length > Settings.ionTrailMaximumPoints) {
+      ion.trail.shift();
+    }
+  }
+
+  function updateMotion(ion, deltaTime) {
+    const acceleration = QuadrupoleFields.accelerationFor(ion) * ion.charge;
+    ion.vy += acceleration * deltaTime;
+
+    const damping = Math.exp(-Settings.ionDamping * deltaTime);
+    ion.vx = Math.max(
+      Settings.ionMinimumDrift,
+      Math.min(Settings.ionSpeed, ion.vx * damping),
+    );
+    ion.vy *= damping;
+    const maximumVerticalSpeed = Math.sqrt(
+      (Settings.ionMaximumSpeed ** 2) - (ion.vx ** 2),
+    );
+    ion.vy = Math.max(-maximumVerticalSpeed, Math.min(maximumVerticalSpeed, ion.vy));
+
+    ion.x += ion.vx * deltaTime;
+    ion.y += ion.vy * deltaTime;
+    ion.age += deltaTime;
+    ion.trailElapsed += deltaTime;
+    if (ion.trailElapsed >= Settings.ionTrailSampleInterval) {
+      ion.trailElapsed %= Settings.ionTrailSampleInterval;
+      addTrailPoint(ion);
+    }
+  }
+
   return {
     get active() {
       return active;
@@ -893,6 +957,12 @@ const Ions = (() => {
       launchDelay = Settings.ionLaunchDelay;
     },
     launch() {
+      if (
+        GameState.current !== "playing"
+        || active.length >= Settings.ionMaximumCount
+      ) {
+        return false;
+      }
       const level = Levels.current;
       launchDelay = 0;
       active = [{
@@ -900,19 +970,27 @@ const Ions = (() => {
         y: level.launchY,
         vx: Settings.ionSpeed,
         vy: 0,
+        charge: 1,
         radius: 7,
+        state: "traveling",
+        age: 0,
+        trailElapsed: 0,
+        trail: [],
       }];
+      addTrailPoint(active[0]);
+      return true;
     },
     update(deltaTime) {
       if (GameState.current !== "playing") {
         return;
       }
+      const step = Number.isFinite(deltaTime)
+        ? Math.min(Math.max(deltaTime, 0), Settings.maxFrameDelta)
+        : 0;
 
       let queueNextIon = false;
       active = active.filter((ion) => {
-        ion.vy += QuadrupoleFields.accelerationFor(ion) * deltaTime;
-        ion.x += ion.vx * deltaTime;
-        ion.y += ion.vy * deltaTime;
+        updateMotion(ion, step);
         const result = CollisionHandling.resolveIon(ion);
         queueNextIon = queueNextIon || result === "advance";
         return result === "active";
@@ -921,7 +999,7 @@ const Ions = (() => {
         launchDelay = Settings.ionLaunchDelay;
       }
       if (active.length === 0 && launchDelay > 0) {
-        launchDelay = Math.max(0, launchDelay - deltaTime);
+        launchDelay = Math.max(0, launchDelay - step);
         if (launchDelay === 0 && GameState.current === "playing") {
           this.launch();
         }
@@ -930,6 +1008,17 @@ const Ions = (() => {
     render() {
       for (const ion of active) {
         context.save();
+        for (let index = 1; index < ion.trail.length; index += 1) {
+          const progress = index / (ion.trail.length - 1);
+          context.globalAlpha = 0.08 + progress * 0.36;
+          context.strokeStyle = "#75d9d0";
+          context.lineWidth = 1 + progress * 2;
+          context.beginPath();
+          context.moveTo(ion.trail[index - 1].x, ion.trail[index - 1].y);
+          context.lineTo(ion.trail[index].x, ion.trail[index].y);
+          context.stroke();
+        }
+        context.globalAlpha = 1;
         context.shadowColor = "#a9f6e8";
         context.shadowBlur = 18;
         context.fillStyle = "#f4fff0";
@@ -1189,6 +1278,11 @@ const Game = (() => {
         y: ion.y,
         vx: ion.vx,
         vy: ion.vy,
+        charge: ion.charge,
+        radius: ion.radius,
+        state: ion.state,
+        age: ion.age,
+        trailLength: ion.trail.length,
       }))),
       soundEnabled: Sound.enabled,
     });
