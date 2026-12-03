@@ -14,8 +14,9 @@ const Settings = Object.freeze({
   ionDamping: 0.06,
   ionMaximumLifetime: 14,
   ionLaunchDelay: 0.9,
-  fieldAcceleration: 100,
-  fieldAccelerationLimit: 160,
+  ionRadius: 7,
+  fieldAcceleration: 64,
+  fieldAccelerationLimit: 150,
   ionMaximumCount: 1,
   ionTrailSampleInterval: 0.035,
   ionTrailMaximumPoints: 14,
@@ -24,12 +25,13 @@ const Settings = Object.freeze({
     startX: 692,
     forkX: 809,
     branchEndX: 857,
+    forkCenterY: 302,
     minY: 238,
     maxY: 366,
     branchHalfWidthStart: 26,
-    branchHalfWidthEnd: 4,
+    branchHalfWidthEnd: 12,
     focusCenters: Object.freeze({ A: 285, B: 324 }),
-    focusTolerance: 4,
+    focusTolerance: 5,
   }),
   nodeCenters: Object.freeze([727, 787]),
   nodeHalfWidth: 20,
@@ -47,6 +49,35 @@ const Settings = Object.freeze({
   chuteBounds: Object.freeze({
     A: Object.freeze({ min: 242, max: 295 }),
     B: Object.freeze({ min: 311, max: 364 }),
+  }),
+  hazards: Object.freeze({
+    threadRadius: 2,
+    curtains: Object.freeze([
+      Object.freeze({
+        x: 746,
+        gaps: Object.freeze([Object.freeze({ minY: 280, maxY: 324 })]),
+      }),
+      Object.freeze({
+        x: 800,
+        gaps: Object.freeze([
+          Object.freeze({ minY: 268, maxY: 298 }),
+          Object.freeze({ minY: 308, maxY: 340 }),
+        ]),
+      }),
+    ]),
+  }),
+  scoring: Object.freeze({
+    focusBase: 100,
+    focusBonusMax: 50,
+    delivery: 300,
+    escapePenalty: 100,
+    lossPenalty: 50,
+  }),
+  levels: Object.freeze({
+    introLaunchDelay: 0.9,
+    introBalanceTolerance: 0.25,
+    advancedLaunchDelay: 0.65,
+    advancedBalanceTolerance: 0.15,
   }),
   defaultFieldPolarity: -1,
 });
@@ -181,8 +212,8 @@ function createTubeRoute(start, commands) {
       );
       const halfWidth = bounds.branchHalfWidthStart
         + (bounds.branchHalfWidthEnd - bounds.branchHalfWidthStart) * progress;
-      const upperCenter = 302 + (bounds.focusCenters.A - 302) * progress;
-      const lowerCenter = 302 + (bounds.focusCenters.B - 302) * progress;
+      const upperCenter = bounds.forkCenterY + (bounds.focusCenters.A - bounds.forkCenterY) * progress;
+      const lowerCenter = bounds.forkCenterY + (bounds.focusCenters.B - bounds.forkCenterY) * progress;
       return Math.min(
         Math.abs(ion.y - upperCenter),
         Math.abs(ion.y - lowerCenter),
@@ -1223,8 +1254,8 @@ const Levels = (() => {
       name: "First Selvedge",
       deliveries: Object.freeze(["A", "B"]),
       route: "intro",
-      launchDelay: Settings.ionLaunchDelay,
-      balanceTolerance: 0.25,
+      launchDelay: Settings.levels.introLaunchDelay,
+      balanceTolerance: Settings.levels.introBalanceTolerance,
       instructions: "INTRO · GUIDE ONE ION INTO EACH CHUTE",
       launchX: TubeRoute.start.x,
       launchY: TubeRoute.start.y,
@@ -1233,8 +1264,8 @@ const Levels = (() => {
       name: "Twin Current",
       deliveries: Object.freeze(["A", "B", "A", "B"]),
       route: "advanced",
-      launchDelay: 0.45,
-      balanceTolerance: 0.15,
+      launchDelay: Settings.levels.advancedLaunchDelay,
+      balanceTolerance: Settings.levels.advancedBalanceTolerance,
       instructions: "THREADS AHEAD · BOTH NODES · TWO PER CHUTE · 15% BALANCE",
       launchX: TubeRoute.start.x,
       launchY: TubeRoute.start.y,
@@ -1306,20 +1337,8 @@ const Levels = (() => {
 })();
 
 const WarpHazards = (() => {
-  const threadRadius = 2.5;
-  const curtains = [
-    Object.freeze({
-      x: 746,
-      gaps: Object.freeze([{ minY: 280, maxY: 324 }]),
-    }),
-    Object.freeze({
-      x: 800,
-      gaps: Object.freeze([
-        { minY: 272, maxY: 298 },
-        { minY: 308, maxY: 336 },
-      ]),
-    }),
-  ];
+  const threadRadius = Settings.hazards.threadRadius;
+  const curtains = Settings.hazards.curtains;
   const threads = curtains.map((curtain) => {
     const segments = [];
     let startY = Settings.quadrupoleTube.minY;
@@ -1571,12 +1590,12 @@ const Scoring = (() => {
         0,
         1 - error / Settings.quadrupoleTube.focusTolerance,
       );
-      score += 100 + Math.round(precision * 50);
+      score += Settings.scoring.focusBase + Math.round(precision * Settings.scoring.focusBonusMax);
     },
     recordDelivery(ion) {
       if (recordOnce(ion, "delivered")) {
         delivered += 1;
-        score += 300;
+        score += Settings.scoring.delivery;
       }
     },
     recordLoss(ion, reason) {
@@ -1591,7 +1610,10 @@ const Scoring = (() => {
       if (didEscape && recordOnce(ion, "escaped")) {
         escaped += 1;
       }
-      score = Math.max(0, score - (didEscape ? 100 : 50));
+      score = Math.max(
+        0,
+        score - (didEscape ? Settings.scoring.escapePenalty : Settings.scoring.lossPenalty),
+      );
     },
     reset() {
       score = 0;
@@ -2147,7 +2169,7 @@ const Ions = (() => {
         routeDistance: 0,
         inWindingTube: true,
         charge: 1,
-        radius: 7,
+        radius: Settings.ionRadius,
         state: "traveling",
         age: 0,
         trailElapsed: 0,
