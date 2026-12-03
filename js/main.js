@@ -860,6 +860,14 @@ const Levels = (() => {
       deliveryIndex += 1;
       return true;
     },
+    get deliveryTargets() {
+      return levels.reduce((targets, level) => {
+        for (const chute of level.deliveries) {
+          targets[chute] += 1;
+        }
+        return targets;
+      }, { A: 0, B: 0 });
+    },
     advanceLevel() {
       if (index >= levels.length - 1) {
         return false;
@@ -871,6 +879,88 @@ const Levels = (() => {
     reset() {
       index = 0;
       deliveryIndex = 0;
+    },
+  };
+})();
+
+const OutputBalance = (() => {
+  const targets = Levels.deliveryTargets;
+  const balanceTolerance = 1 / Levels.totalDeliveries;
+  const counts = { A: 0, B: 0 };
+
+  function progressFor(chute) {
+    return targets[chute] === 0 ? 1 : counts[chute] / targets[chute];
+  }
+
+  function isBalanced() {
+    return counts.A + counts.B > 0
+      && Math.abs(progressFor("A") - progressFor("B")) <= balanceTolerance;
+  }
+
+  function isComplete() {
+    return counts.A === targets.A
+      && counts.B === targets.B
+      && isBalanced();
+  }
+
+  function status() {
+    if (isComplete()) {
+      return "BALANCED";
+    }
+    if (counts.A === 0 && counts.B === 0) {
+      return "A & B UNDER-SUPPLIED";
+    }
+    if (counts.A > targets.A && counts.B > targets.B) {
+      return "A & B OVER-SUPPLIED";
+    }
+    if (counts.A > targets.A) {
+      return counts.B < targets.B ? "A OVER · B UNDER" : "A OVER-SUPPLIED";
+    }
+    if (counts.B > targets.B) {
+      return counts.A < targets.A ? "B OVER · A UNDER" : "B OVER-SUPPLIED";
+    }
+    const difference = progressFor("A") - progressFor("B");
+    if (difference > balanceTolerance) {
+      return "A OVER · B UNDER";
+    }
+    if (difference < -balanceTolerance) {
+      return "B OVER · A UNDER";
+    }
+    return "TARGETS PENDING";
+  }
+
+  return {
+    snapshot() {
+      return Object.freeze({
+        counts: Object.freeze({ ...counts }),
+        targets: Object.freeze({ ...targets }),
+        progress: Object.freeze({
+          A: progressFor("A"),
+          B: progressFor("B"),
+        }),
+        balanceTolerance,
+        balanced: isBalanced(),
+        complete: isComplete(),
+        status: status(),
+      });
+    },
+    recordDelivery(ion, chute) {
+      if (
+        !["A", "B"].includes(chute)
+        || ion.scoreEvents.outputChute
+      ) {
+        return false;
+      }
+      ion.scoreEvents.outputChute = true;
+      counts[chute] += 1;
+      return true;
+    },
+    canComplete() {
+      return isComplete();
+    },
+    reset() {
+      counts.A = 0;
+      counts.B = 0;
     },
   };
 })();
@@ -1162,6 +1252,24 @@ const Sound = (() => {
 })();
 
 const CollisionHandling = {
+  chuteEntry(ion, previousPosition) {
+    if (
+      !previousPosition
+      || ion.vx <= 0
+      || previousPosition.x >= Settings.chuteEntryX
+      || ion.x < Settings.chuteEntryX
+    ) {
+      return null;
+    }
+
+    const progress = (Settings.chuteEntryX - previousPosition.x)
+      / (ion.x - previousPosition.x);
+    const crossingY = previousPosition.y + (ion.y - previousPosition.y) * progress;
+    return Object.entries(Settings.chuteBounds).find(
+      ([, bounds]) => crossingY >= bounds.min + ion.radius
+        && crossingY <= bounds.max - ion.radius,
+    )?.[0] || null;
+  },
   lose(ion, reason) {
     if (ion.state !== "traveling") {
       return "complete";
@@ -1189,19 +1297,36 @@ const CollisionHandling = {
       return this.lose(ion, "unstable flight");
     }
 
-    if (ion.x >= Settings.chuteEntryX) {
-      const chute = Object.entries(Settings.chuteBounds).find(
-        ([, bounds]) => ion.y >= bounds.min && ion.y <= bounds.max,
-      );
-      if (!chute || chute[0] !== Levels.current.targetChute) {
+    if (
+      previousPosition
+      && ion.vx > 0
+      && previousPosition.x < Settings.chuteEntryX
+      && ion.x >= Settings.chuteEntryX
+    ) {
+      const chute = this.chuteEntry(ion, previousPosition);
+      if (!chute) {
         return this.lose(ion, "missed chute");
       }
-      ion.state = "delivered";
+      OutputBalance.recordDelivery(ion, chute);
+      if (chute !== Levels.current.targetChute) {
+        return this.lose(ion, `misrouted to chute ${chute}`);
+      }
       Scoring.recordDelivery(ion);
       if (Levels.advanceDelivery()) {
+        ion.state = "delivered";
         Sound.play("delivery");
         return "advance";
       }
+      if (Levels.hasNextLevel) {
+        ion.state = "delivered";
+        GameState.transition("won");
+        Sound.play("won");
+        return "complete";
+      }
+      if (!OutputBalance.canComplete()) {
+        return this.lose(ion, "throughput imbalance");
+      }
+      ion.state = "delivered";
       GameState.transition("won");
       Sound.play("won");
       return "complete";
@@ -1346,6 +1471,7 @@ const Ions = (() => {
           delivered: false,
           escaped: false,
           lost: false,
+          outputChute: false,
         },
       }];
       Scoring.recordLaunch(active[0]);
@@ -1450,6 +1576,9 @@ const HUD = {
       "quadrupole chamber wall": "The ion escaped the field chamber. Reset and tune.",
       "chute fork wall": "The ion missed the chute fork. Reset and tune.",
       "missed chute": "The ion missed its target chute. Reset and tune the field.",
+      "misrouted to chute A": "The ion entered chute A out of sequence. Reset and tune.",
+      "misrouted to chute B": "The ion entered chute B out of sequence. Reset and tune.",
+      "throughput imbalance": "The chute targets are unbalanced. Reset and retune.",
       "unstable flight": "The ion's path became unstable. Reset and tune.",
       "left the loom": "The ion escaped the loom. Reset and tune.",
     }[Ions.lossReason] || "The ion escaped the tube. Reset and tune the field.";
@@ -1499,6 +1628,31 @@ const HUD = {
     context.fillText(`${Math.round(node.strength * 100)}%`, 620, 26);
 
     if (state !== "title") {
+      const output = OutputBalance.snapshot();
+      roundedRect(220, 414, 520, 34, 6, "rgb(23 31 42 / 92%)", "#4d6067");
+      context.textAlign = "left";
+      context.textBaseline = "middle";
+      context.fillStyle = "#f0c77d";
+      context.font = "700 8px system-ui, sans-serif";
+      context.fillText("A", 232, 424);
+      context.fillStyle = "#dce6df";
+      context.font = "600 7px system-ui, sans-serif";
+      context.fillText(`${output.counts.A}/${output.targets.A}`, 246, 424);
+      roundedRect(267, 420, 82, 8, 3, "#111923", "#54616b");
+      roundedRect(269, 422, 78 * Math.min(1, output.progress.A), 4, 2, "#d9a85d");
+      context.fillStyle = "#79cbd0";
+      context.font = "700 8px system-ui, sans-serif";
+      context.fillText("B", 359, 424);
+      context.fillStyle = "#dce6df";
+      context.font = "600 7px system-ui, sans-serif";
+      context.fillText(`${output.counts.B}/${output.targets.B}`, 373, 424);
+      roundedRect(394, 420, 82, 8, 3, "#111923", "#54616b");
+      roundedRect(396, 422, 78 * Math.min(1, output.progress.B), 4, 2, "#67bdc5");
+      context.textAlign = "center";
+      context.fillStyle = output.complete ? "#8de1c7" : "#f0c77d";
+      context.font = "700 7px system-ui, sans-serif";
+      context.fillText(output.status, 600, 438);
+
       roundedRect(168, 452, 624, 20, 5, "rgb(23 31 42 / 90%)", "#4d6067");
       context.fillStyle = "#dce6df";
       context.font = "600 7px system-ui, sans-serif";
@@ -1695,6 +1849,7 @@ const Game = (() => {
     Ions.reset();
     QuadrupoleFields.reset();
     Scoring.reset();
+    OutputBalance.reset();
   }
 
   function initialize() {
@@ -1740,6 +1895,7 @@ const Game = (() => {
       lossReason: Ions.lossReason,
       impact: Ions.impact ? Object.freeze({ ...Ions.impact }) : null,
       scoring: Scoring.snapshot(),
+      outputBalance: OutputBalance.snapshot(),
       soundEnabled: Sound.enabled,
     });
   }
