@@ -151,8 +151,8 @@ function createTubeRoute(start, commands) {
     const ratio = segmentLength === 0
       ? 0
       : (boundedDistance - distances[index - 1]) / segmentLength;
-    const tangentX = (to.x - from.x) / segmentLength;
-    const tangentY = (to.y - from.y) / segmentLength;
+    const tangentX = segmentLength === 0 ? 1 : (to.x - from.x) / segmentLength;
+    const tangentY = segmentLength === 0 ? 0 : (to.y - from.y) / segmentLength;
     return {
       x: from.x + (to.x - from.x) * ratio,
       y: from.y + (to.y - from.y) * ratio,
@@ -169,14 +169,16 @@ function createTubeRoute(start, commands) {
       const segmentX = to.x - from.x;
       const segmentY = to.y - from.y;
       const segmentLengthSquared = (segmentX ** 2) + (segmentY ** 2);
-      const projection = Math.max(
-        0,
-        Math.min(
-          1,
-          (((x - from.x) * segmentX) + ((y - from.y) * segmentY))
-            / segmentLengthSquared,
-        ),
-      );
+      const projection = segmentLengthSquared === 0
+        ? 0
+        : Math.max(
+          0,
+          Math.min(
+            1,
+            (((x - from.x) * segmentX) + ((y - from.y) * segmentY))
+              / segmentLengthSquared,
+          ),
+        );
       nearest = Math.min(
         nearest,
         Math.hypot(
@@ -1083,7 +1085,13 @@ const VisualEffects = (() => {
   }
 
   function spawnBurst(x, y, count, color, speedMin, speedMax, life) {
-    if (isReducedMotion()) {
+    if (
+      isReducedMotion()
+      || !Number.isFinite(x)
+      || !Number.isFinite(y)
+      || !Number.isFinite(life)
+      || life <= 0
+    ) {
       return;
     }
     for (let index = 0; index < count; index += 1) {
@@ -1198,7 +1206,12 @@ const VisualEffects = (() => {
       if (state !== "paused") {
         particles = particles.filter((particle) => {
           particle.age += step;
-          if (particle.age >= particle.life) {
+          if (
+            !Number.isFinite(particle.age)
+            || !Number.isFinite(particle.x)
+            || !Number.isFinite(particle.y)
+            || particle.age >= particle.life
+          ) {
             return false;
           }
           particle.x += particle.vx * step;
@@ -1831,7 +1844,7 @@ const Sound = (() => {
   }
 
   function ensureAudioContext() {
-    if (audioContext) {
+    if (audioContext && audioContext.state !== "closed") {
       return;
     }
     audioContext = new AudioContextConstructor();
@@ -1957,7 +1970,9 @@ const CollisionHandling = {
     ion.state = "lost";
     ion.lossReason = reason;
     Scoring.recordLoss(ion, reason);
-    VisualEffects.triggerImpactBurst(ion.x, ion.y);
+    if (Number.isFinite(ion.x) && Number.isFinite(ion.y)) {
+      VisualEffects.triggerImpactBurst(ion.x, ion.y);
+    }
     if (reason === "tangled warp threads") {
       HUD.notify("HAZARD COLLISION · ION LOST TO WARP THREADS", "error", 5000);
     } else if (reason.includes("wall") || reason === "left the loom") {
@@ -1988,6 +2003,11 @@ const CollisionHandling = {
     const threadCollision = WarpHazards.collisionReason(ion, previousPosition);
     if (threadCollision) {
       return this.lose(ion, threadCollision);
+    }
+
+    const tubeCollision = activeTubeRoute().collisionReason(ion, previousPosition);
+    if (tubeCollision) {
+      return this.lose(ion, tubeCollision);
     }
 
     if (
@@ -2036,11 +2056,6 @@ const CollisionHandling = {
       HUD.notify("ALL OBJECTIVES COMPLETE · CHUTES BALANCED", "success", 6000);
       Sound.play("won");
       return "complete";
-    }
-
-    const tubeCollision = activeTubeRoute().collisionReason(ion, previousPosition);
-    if (tubeCollision) {
-      return this.lose(ion, tubeCollision);
     }
 
     const focusBounds = Settings.quadrupoleTube;
@@ -2120,7 +2135,7 @@ const Ions = (() => {
       );
       ion.vy *= damping;
       const maximumVerticalSpeed = Math.sqrt(
-        (Settings.ionMaximumSpeed ** 2) - (ion.vx ** 2),
+        Math.max(0, (Settings.ionMaximumSpeed ** 2) - (ion.vx ** 2)),
       );
       ion.vy = Math.max(-maximumVerticalSpeed, Math.min(maximumVerticalSpeed, ion.vy));
       ion.x += ion.vx * deltaTime;
@@ -2214,7 +2229,9 @@ const Ions = (() => {
         queueNextIon = queueNextIon || result === "advance";
         if (ion.state === "lost") {
           lossReason = ion.lossReason;
-          impact = { x: ion.x, y: ion.y };
+          impact = Number.isFinite(ion.x) && Number.isFinite(ion.y)
+            ? { x: ion.x, y: ion.y }
+            : null;
         }
         return result === "active";
       });
@@ -2526,24 +2543,24 @@ const HUD = {
       context.textBaseline = "middle";
       context.fillStyle = "#f0c77d";
       context.font = "700 8px system-ui, sans-serif";
-      context.fillText("CHUTE A", 170, 424);
+      context.fillText("CHUTE A", 170, 431);
       context.fillStyle = "#dce6df";
       context.font = "600 8px system-ui, sans-serif";
-      context.fillText(`${output.counts.A}/${output.targets.A}`, 226, 424);
-      roundedRect(263, 420, 103, 8, 3, "#111923", "#54616b");
-      roundedRect(265, 422, 99 * Math.min(1, output.progress.A), 4, 2, "#d9a85d");
+      context.fillText(`${output.counts.A}/${output.targets.A}`, 226, 431);
+      roundedRect(263, 427, 103, 8, 3, "#111923", "#54616b");
+      roundedRect(265, 429, 99 * Math.min(1, output.progress.A), 4, 2, "#d9a85d");
       context.fillStyle = "#79cbd0";
       context.font = "700 8px system-ui, sans-serif";
-      context.fillText("CHUTE B", 391, 424);
+      context.fillText("CHUTE B", 391, 431);
       context.fillStyle = "#dce6df";
       context.font = "600 8px system-ui, sans-serif";
-      context.fillText(`${output.counts.B}/${output.targets.B}`, 447, 424);
-      roundedRect(484, 420, 103, 8, 3, "#111923", "#54616b");
-      roundedRect(486, 422, 99 * Math.min(1, output.progress.B), 4, 2, "#67bdc5");
+      context.fillText(`${output.counts.B}/${output.targets.B}`, 447, 431);
+      roundedRect(484, 427, 103, 8, 3, "#111923", "#54616b");
+      roundedRect(486, 429, 99 * Math.min(1, output.progress.B), 4, 2, "#67bdc5");
       context.textAlign = "center";
       context.fillStyle = output.complete ? "#8de1c7" : "#f0c77d";
       context.font = "700 8px system-ui, sans-serif";
-      context.fillText(`BALANCE · ${output.status}`, 695, 438);
+      context.fillText(`BALANCE · ${output.status}`, 695, 431);
 
       roundedRect(168, 452, 624, 20, 5, "rgb(23 31 42 / 90%)", "#4d6067");
       context.fillStyle = "#dce6df";
@@ -2680,6 +2697,9 @@ const Renderer = (() => {
 
   function resize() {
     const bounds = canvas.getBoundingClientRect();
+    if (bounds.width <= 0 || bounds.height <= 0) {
+      return;
+    }
     const viewport = viewportFor(bounds);
     document.documentElement.classList.toggle(
       "compact-game-hud",
@@ -2701,6 +2721,9 @@ const Renderer = (() => {
 
   function toScenePoint(clientX, clientY) {
     const bounds = canvas.getBoundingClientRect();
+    if (bounds.width <= 0 || bounds.height <= 0) {
+      return;
+    }
     const viewport = viewportFor(bounds);
     if (viewport.scale <= 0) {
       return null;
@@ -2802,6 +2825,7 @@ const Game = (() => {
     OutputBalance.reset();
     HUD.reset();
     VisualEffects.reset();
+    GameUI.closeIfOpen();
     GameLoop.resetClock();
   }
 
@@ -3116,6 +3140,9 @@ const TouchControls = (() => {
 
   function setPressed(action, pressed) {
     const button = buttons.get(action);
+    if (!button) {
+      return;
+    }
     const value = String(pressed);
     if (button.getAttribute("aria-pressed") !== value) {
       button.setAttribute("aria-pressed", value);
@@ -3281,9 +3308,7 @@ const GameUI = (() => {
     TouchControls.render();
     const showTitle = GameState.current === "title";
     const enteringTitle = showTitle && titleScreen.hidden;
-    if (!showTitle && !titleScreen.hidden && titleScreen.contains(document.activeElement)) {
-      canvas.focus({ preventScroll: true });
-    }
+    const returningFromTitle = !showTitle && !titleScreen.hidden && titleScreen.contains(document.activeElement);
     titleScreen.hidden = !showTitle;
     titleScreen.setAttribute("aria-hidden", String(controlsOpen));
     titleContent.hidden = !showTitle || controlsOpen;
@@ -3291,6 +3316,9 @@ const GameUI = (() => {
     controlsPanel.hidden = !controlsOpen;
     canvas.setAttribute("aria-hidden", String(controlsOpen));
     canvas.tabIndex = (controlsOpen || showTitle) ? -1 : 0;
+    if (!showTitle && !controlsOpen && returningFromTitle) {
+      canvas.focus({ preventScroll: true });
+    }
     helpButton.setAttribute("aria-expanded", String(controlsOpen));
     backButton.textContent = showTitle ? "Back to title" : "Close help";
 
@@ -3360,6 +3388,12 @@ const GameUI = (() => {
     },
     isHelpOpen() {
       return controlsOpen;
+    },
+    closeIfOpen() {
+      if (controlsOpen) {
+        controlsOpen = false;
+        returnFocusTo = null;
+      }
     },
     handleKeyDown,
     render,
