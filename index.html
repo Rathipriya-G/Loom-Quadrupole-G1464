@@ -15,6 +15,45 @@
         <p class="game-label">G1464</p>
         <h1>Loom Quadrupole</h1>
       </header>
+      <section class="game-status-hud" id="game-status-hud" aria-label="Game status" hidden>
+        <div class="game-status-topline">
+          <strong id="hud-level">LEVEL 1 · FIRST SELVEDGE</strong>
+          <span class="game-status-state" id="hud-state">IN PLAY</span>
+        </div>
+        <div class="game-status-stats">
+          <div class="game-status-stat">
+            <span>SCORE</span>
+            <strong id="hud-score">0</strong>
+          </div>
+          <div class="game-status-stat">
+            <span>SUPPLY LEFT</span>
+            <strong id="hud-remaining">2/2</strong>
+          </div>
+          <div class="game-status-stat">
+            <span>OBJECTIVES</span>
+            <strong id="hud-objectives">0/6</strong>
+            <progress id="hud-objective-progress" max="6" value="0" aria-label="Objective progress"></progress>
+          </div>
+        </div>
+        <div class="game-status-chutes">
+          <div class="game-status-chute game-status-chute-a">
+            <div><span>CHUTE A</span><strong id="hud-chute-a-count">0/3</strong></div>
+            <progress id="hud-chute-a-progress" max="3" value="0" aria-label="Chute A deliveries"></progress>
+          </div>
+          <div class="game-status-chute game-status-chute-b">
+            <div><span>CHUTE B</span><strong id="hud-chute-b-count">0/3</strong></div>
+            <progress id="hud-chute-b-progress" max="3" value="0" aria-label="Chute B deliveries"></progress>
+          </div>
+        </div>
+        <p class="game-status-scoring" id="hud-scoring">ACCURACY 0% · LAUNCHED 0 · FOCUSED 0 · ESCAPED 0 · LOST 0</p>
+        <div class="game-status-details">
+          <div><span>BALANCE</span><strong id="hud-balance">A &amp; B UNDER-SUPPLIED</strong></div>
+          <div><span>ACTIVE FIELD</span><strong id="hud-field">NODE 1 · ↑ UP / CHUTE A · 100%</strong></div>
+        </div>
+        <p class="game-status-hazards" id="hud-hazards">THREAD HAZARDS CLEAR</p>
+        <p class="game-status-feedback" id="hud-feedback" role="status" aria-live="polite"></p>
+        <p class="game-status-controls" id="hud-controls">1/2 NODES · ↑/↓ FIELD · +/- POWER · WASD POLES · ESC PAUSE · R RESTART · T TITLE</p>
+      </section>
       <section class="game-container" aria-label="Game area">
         <canvas id="game-canvas" tabindex="-1" aria-label="Loom Quadrupole game canvas">
           Your browser does not support HTML canvas.

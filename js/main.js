@@ -7,6 +7,7 @@ const scene = { width: 960, height: 540 };
 const Settings = Object.freeze({
   maxFrameDelta: 0.05,
   pixelRatioLimit: 2,
+  hudCompactWidth: 760,
   ionSpeed: 160,
   ionMinimumDrift: 80,
   ionMaximumSpeed: 240,
@@ -771,6 +772,7 @@ function drawWorkLamp() {
 
 function drawHud() {
   const scoring = Scoring.snapshot();
+  const level = Levels.current;
   const bar = context.createLinearGradient(0, 0, 0, 52);
   bar.addColorStop(0, "#202936");
   bar.addColorStop(1, "#171f2a");
@@ -795,6 +797,21 @@ function drawHud() {
   context.font = "500 9px system-ui, sans-serif";
   context.fillText("ION WEAVE LAB  /  G1464", 42, 36);
 
+  if (Renderer.isCompact()) {
+    return;
+  }
+
+  roundedRect(190, 8, 200, 36, 6, "#293440", "#465463");
+  context.textAlign = "left";
+  context.fillStyle = "#dbe6df";
+  context.font = "700 8px system-ui, sans-serif";
+  context.fillText(`LEVEL ${level.number} · ${level.name.toUpperCase()}`, 199, 18);
+  context.fillText("SUPPLY LEFT", 199, 33);
+  context.textAlign = "right";
+  context.fillStyle = "#f2cb82";
+  context.font = "700 9px system-ui, sans-serif";
+  context.fillText(`${level.remainingIons}/${level.deliveryCount}`, 380, 33);
+
   roundedRect(696, 8, 105, 36, 6, "#293440", "#465463");
   context.fillStyle = "#83ddd0";
   context.beginPath();
@@ -802,7 +819,7 @@ function drawHud() {
   context.fill();
   context.textAlign = "left";
   context.fillStyle = "#dbe6df";
-  context.font = "600 7px system-ui, sans-serif";
+  context.font = "600 8px system-ui, sans-serif";
   context.fillText("SCORE", 720, 18);
   context.fillStyle = "#f2cb82";
   context.font = "700 10px system-ui, sans-serif";
@@ -812,14 +829,23 @@ function drawHud() {
   roundedRect(812, 8, 129, 36, 6, "#293440", "#465463");
   context.textAlign = "left";
   context.fillStyle = "#dbe6df";
-  context.font = "600 7px system-ui, sans-serif";
+  context.font = "600 8px system-ui, sans-serif";
   context.fillText("ACCURACY", 820, 18);
-  context.fillText("DELIVERED", 820, 33);
+  context.fillText("OBJECTIVES", 820, 31);
   context.textAlign = "right";
   context.fillStyle = "#f2cb82";
   context.font = "700 9px system-ui, sans-serif";
   context.fillText(`${scoring.accuracy}%`, 932, 18);
   context.fillText(`${scoring.delivered}/${scoring.objectiveTotal}`, 932, 33);
+  context.fillStyle = "#101923";
+  context.fillRect(820, 38, 112, 2);
+  context.fillStyle = "#83ddd0";
+  context.fillRect(
+    820,
+    38,
+    112 * Math.min(1, scoring.delivered / scoring.objectiveTotal),
+    2,
+  );
 }
 
 const GameState = (() => {
@@ -887,15 +913,18 @@ const Levels = (() => {
   ];
   let index = 0;
   let deliveryIndex = 0;
+  let launchedInLevel = 0;
 
   return {
     get current() {
       const level = levels[index];
       return {
+        number: index + 1,
         name: level.name,
         targetChute: level.deliveries[deliveryIndex],
         deliveryNumber: deliveryIndex + 1,
         deliveryCount: level.deliveries.length,
+        remainingIons: Math.max(0, level.deliveries.length - launchedInLevel),
         instructions: level.instructions,
         route: level.route,
         launchDelay: level.launchDelay,
@@ -917,6 +946,11 @@ const Levels = (() => {
       deliveryIndex += 1;
       return true;
     },
+    recordLaunch() {
+      if (launchedInLevel < levels[index].deliveries.length) {
+        launchedInLevel += 1;
+      }
+    },
     get deliveryTargets() {
       return levels.reduce((targets, level) => {
         for (const chute of level.deliveries) {
@@ -931,11 +965,13 @@ const Levels = (() => {
       }
       index += 1;
       deliveryIndex = 0;
+      launchedInLevel = 0;
       return true;
     },
     reset() {
       index = 0;
       deliveryIndex = 0;
+      launchedInLevel = 0;
     },
   };
 })();
@@ -1116,7 +1152,7 @@ const OutputBalance = (() => {
     if (difference < -currentTolerance()) {
       return "B OVER · A UNDER";
     }
-    return "TARGETS PENDING";
+    return isBalanced() ? "BALANCED · TARGETS PENDING" : "TARGETS PENDING";
   }
 
   return {
@@ -1274,23 +1310,41 @@ const QuadrupoleFields = (() => {
     },
     selectNode(index) {
       if (Number.isInteger(index) && index >= 0 && index < nodes.length) {
-        activeNodeIndex = index;
+        if (activeNodeIndex !== index) {
+          activeNodeIndex = index;
+          HUD.notify(`NODE ${index + 1} SELECTED`, "field");
+        }
       }
     },
     selectNextNode() {
       activeNodeIndex = (activeNodeIndex + 1) % nodes.length;
+      HUD.notify(`NODE ${activeNodeIndex + 1} SELECTED`, "field");
     },
     setDirection(direction) {
       if (direction === -1 || direction === 1) {
+        if (nodes[activeNodeIndex].direction === direction) {
+          return;
+        }
         nodes[activeNodeIndex].direction = direction;
+        HUD.notify(
+          `NODE ${activeNodeIndex + 1} · ${direction < 0 ? "UP / CHUTE A" : "DOWN / CHUTE B"}`,
+          "field",
+        );
       }
     },
     setStrength(strength) {
       if (Number.isFinite(strength)) {
-        nodes[activeNodeIndex].strength = Math.min(
+        const nextStrength = Math.min(
           Settings.fieldStrengthMax,
           Math.max(Settings.fieldStrengthMin, strength),
         );
+        if (nodes[activeNodeIndex].strength !== nextStrength) {
+          nodes[activeNodeIndex].strength = nextStrength;
+          HUD.notify(
+            `NODE ${activeNodeIndex + 1} · FIELD ${Math.round(nextStrength * 100)}%`,
+            "field",
+          );
+        }
       }
     },
     adjustStrength(amount) {
@@ -1308,6 +1362,10 @@ const QuadrupoleFields = (() => {
         return false;
       }
       node.poles[pole] = !node.poles[pole];
+      HUD.notify(
+        `NODE ${activeNodeIndex + 1} · ${pole.toUpperCase()} POLE ${node.poles[pole] ? "ON" : "OFF"}`,
+        "field",
+      );
       return true;
     },
     polePolarity(nodeIndex, pole) {
@@ -1470,6 +1528,13 @@ const CollisionHandling = {
     ion.state = "lost";
     ion.lossReason = reason;
     Scoring.recordLoss(ion, reason);
+    if (reason === "tangled warp threads") {
+      HUD.notify("HAZARD COLLISION · ION LOST TO WARP THREADS", "error", 5000);
+    } else if (reason.includes("wall") || reason === "left the loom") {
+      HUD.notify(`COLLISION · ION ESCAPED · ${reason.toUpperCase()}`, "error", 5000);
+    } else {
+      HUD.notify(`ION LOST · ${reason.toUpperCase()}`, "error", 5000);
+    }
     if (GameState.current === "playing") {
       GameState.transition("lost");
       Sound.play("lost");
@@ -1510,6 +1575,11 @@ const CollisionHandling = {
         return this.lose(ion, `misrouted to chute ${chute}`);
       }
       Scoring.recordDelivery(ion);
+      const output = OutputBalance.snapshot();
+      HUD.notify(
+        `DELIVERY · CHUTE ${chute} · ${output.counts[chute]}/${output.targets[chute]}`,
+        "success",
+      );
       if (Levels.advanceDelivery()) {
         ion.state = "delivered";
         Sound.play("delivery");
@@ -1521,6 +1591,7 @@ const CollisionHandling = {
         }
         ion.state = "delivered";
         GameState.transition("won");
+        HUD.notify(`LEVEL ${Levels.current.number} WON · CHUTES BALANCED`, "success", 6000);
         Sound.play("won");
         return "complete";
       }
@@ -1529,6 +1600,7 @@ const CollisionHandling = {
       }
       ion.state = "delivered";
       GameState.transition("won");
+      HUD.notify("ALL OBJECTIVES COMPLETE · CHUTES BALANCED", "success", 6000);
       Sound.play("won");
       return "complete";
     }
@@ -1553,6 +1625,7 @@ const CollisionHandling = {
       );
       if (focusError <= focusBounds.focusTolerance) {
         Scoring.recordFocus(ion, focusError);
+        HUD.notify(`ION FOCUSED · ${Levels.current.targetChute} ROUTE`, "success");
       }
     }
 
@@ -1676,6 +1749,7 @@ const Ions = (() => {
           outputChute: false,
         },
       }];
+      Levels.recordLaunch();
       Scoring.recordLaunch(active[0]);
       addTrailPoint(active[0]);
       return true;
@@ -1767,12 +1841,52 @@ const Ions = (() => {
   };
 })();
 
+const hudFeedback = { message: "", kind: "info", expiresAt: 0 };
+const responsiveHud = document.querySelector("#game-status-hud");
+const responsiveHudElements = {
+  level: document.querySelector("#hud-level"),
+  state: document.querySelector("#hud-state"),
+  score: document.querySelector("#hud-score"),
+  remaining: document.querySelector("#hud-remaining"),
+  objectives: document.querySelector("#hud-objectives"),
+  objectiveProgress: document.querySelector("#hud-objective-progress"),
+  chuteACount: document.querySelector("#hud-chute-a-count"),
+  chuteAProgress: document.querySelector("#hud-chute-a-progress"),
+  chuteBCount: document.querySelector("#hud-chute-b-count"),
+  chuteBProgress: document.querySelector("#hud-chute-b-progress"),
+  scoring: document.querySelector("#hud-scoring"),
+  balance: document.querySelector("#hud-balance"),
+  field: document.querySelector("#hud-field"),
+  hazards: document.querySelector("#hud-hazards"),
+  feedback: document.querySelector("#hud-feedback"),
+  controls: document.querySelector("#hud-controls"),
+};
+
+function setHudText(element, value) {
+  if (element.textContent !== value) {
+    element.textContent = value;
+  }
+}
+
 const HUD = {
+  notify(message, kind = "info", duration = 2400) {
+    hudFeedback.message = message;
+    hudFeedback.kind = kind;
+    hudFeedback.expiresAt = performance.now() + duration;
+  },
+  reset() {
+    hudFeedback.message = "";
+    hudFeedback.kind = "info";
+    hudFeedback.expiresAt = 0;
+  },
   render() {
     const state = GameState.current;
+    const level = Levels.current;
     const scoring = Scoring.snapshot();
     const node = QuadrupoleFields.activeNode;
     const isUp = node.direction < 0;
+    const output = OutputBalance.snapshot();
+    const hazards = WarpHazards.snapshot();
     const lossMessage = {
       "winding tube wall": "The ion struck the winding tube wall. Restart and retry.",
       "quadrupole chamber wall": "The ion escaped the field chamber. Restart and tune.",
@@ -1785,6 +1899,82 @@ const HUD = {
       "unstable flight": "The ion's path became unstable. Restart and tune.",
       "left the loom": "The ion escaped the loom. Restart and tune.",
     }[Ions.lossReason] || "The ion escaped the tube. Restart and tune the field.";
+    const compact = Renderer.isCompact();
+    responsiveHud.hidden = !compact || state === "title";
+    if (!responsiveHud.hidden) {
+      setHudText(responsiveHudElements.level, `LEVEL ${level.number} · ${level.name.toUpperCase()}`);
+      setHudText(
+        responsiveHudElements.state,
+        state === "won"
+          ? Levels.hasNextLevel ? "LEVEL WON" : "ALL WON"
+          : { playing: "IN PLAY", paused: "PAUSED", lost: "LOST" }[state],
+      );
+      responsiveHudElements.state.dataset.state = state;
+      setHudText(responsiveHudElements.score, String(scoring.score));
+      setHudText(
+        responsiveHudElements.remaining,
+        `${level.remainingIons}/${level.deliveryCount}`,
+      );
+      setHudText(
+        responsiveHudElements.objectives,
+        `${scoring.delivered}/${scoring.objectiveTotal}`,
+      );
+      responsiveHudElements.objectiveProgress.max = scoring.objectiveTotal;
+      responsiveHudElements.objectiveProgress.value = scoring.delivered;
+      setHudText(
+        responsiveHudElements.chuteACount,
+        `${output.counts.A}/${output.targets.A}`,
+      );
+      responsiveHudElements.chuteAProgress.max = output.targets.A;
+      responsiveHudElements.chuteAProgress.value = output.counts.A;
+      setHudText(
+        responsiveHudElements.chuteBCount,
+        `${output.counts.B}/${output.targets.B}`,
+      );
+      responsiveHudElements.chuteBProgress.max = output.targets.B;
+      responsiveHudElements.chuteBProgress.value = output.counts.B;
+      setHudText(
+        responsiveHudElements.scoring,
+        `ACCURACY ${scoring.accuracy}% · LAUNCHED ${scoring.launched}` +
+          ` · FOCUSED ${scoring.focused} · ESCAPED ${scoring.escaped} · LOST ${scoring.lost}`,
+      );
+      setHudText(responsiveHudElements.balance, output.status);
+      responsiveHudElements.balance.dataset.balanced = String(output.balanced);
+      setHudText(
+        responsiveHudElements.field,
+        `NODE ${node.index} · ${isUp ? "↑ A" : "↓ B"} · ${Math.round(node.strength * 100)}%`,
+      );
+      setHudText(
+        responsiveHudElements.hazards,
+        hazards.active ? "HAZARD WARNING · WARP THREADS ACTIVE" : "THREAD HAZARDS CLEAR",
+      );
+      responsiveHudElements.hazards.dataset.active = String(hazards.active);
+      setHudText(
+        responsiveHudElements.feedback,
+        hudFeedback.message || (state === "lost"
+          ? lossMessage
+          : state === "won"
+            ? "OBJECTIVES COMPLETE · OUTPUT BALANCED"
+            : state === "paused"
+              ? "ION MOTION AND GAME TIMER ARE FROZEN"
+              : `CURRENT TARGET · CHUTE ${level.targetChute}`),
+      );
+      responsiveHudElements.feedback.dataset.kind = hudFeedback.kind;
+      setHudText(
+        responsiveHudElements.controls,
+        state === "playing"
+          ? "1/2 NODES · ↑/↓ FIELD · +/- POWER · WASD POLES · ESC PAUSE · R RESTART · T TITLE"
+          : state === "paused"
+            ? "ENTER / ESC RESUME · R RESTART · T TITLE"
+            : state === "won"
+              ? Levels.hasNextLevel ? "ENTER NEXT LEVEL · R RESTART · T TITLE" : "ENTER NEW RUN · R RESTART · T TITLE"
+              : "ENTER RETRY · R RESTART · T TITLE",
+      );
+    }
+    if (compact) {
+      return;
+    }
+
     roundedRect(405, 12, 281, 28, 6, "#293440", "#465463");
     context.textAlign = "left";
     context.textBaseline = "middle";
@@ -1815,8 +2005,8 @@ const HUD = {
 
     context.textAlign = "left";
     context.fillStyle = isUp ? "#e4b45e" : "#73c7ce";
-    context.font = "700 9px system-ui, sans-serif";
-    context.fillText(`${isUp ? "↑ A" : "↓ B"}`, 529, 26);
+    context.font = "700 7px system-ui, sans-serif";
+    context.fillText(`${isUp ? "↑ UP/A" : "↓ DOWN/B"}`, 527, 26);
     roundedRect(566, 21, 48, 10, 4, "#17212b", "#586674");
     context.fillStyle = isUp ? "#d98361" : "#69b9c3";
     context.fillRect(
@@ -1831,30 +2021,29 @@ const HUD = {
     context.fillText(`${Math.round(node.strength * 100)}%`, 620, 26);
 
     if (state !== "title") {
-      const output = OutputBalance.snapshot();
-      roundedRect(220, 414, 520, 34, 6, "rgb(23 31 42 / 92%)", "#4d6067");
+      roundedRect(155, 414, 650, 34, 6, "rgb(23 31 42 / 96%)", "#60727a");
       context.textAlign = "left";
       context.textBaseline = "middle";
       context.fillStyle = "#f0c77d";
       context.font = "700 8px system-ui, sans-serif";
-      context.fillText("A", 232, 424);
+      context.fillText("CHUTE A", 170, 424);
       context.fillStyle = "#dce6df";
-      context.font = "600 7px system-ui, sans-serif";
-      context.fillText(`${output.counts.A}/${output.targets.A}`, 246, 424);
-      roundedRect(267, 420, 82, 8, 3, "#111923", "#54616b");
-      roundedRect(269, 422, 78 * Math.min(1, output.progress.A), 4, 2, "#d9a85d");
+      context.font = "600 8px system-ui, sans-serif";
+      context.fillText(`${output.counts.A}/${output.targets.A}`, 226, 424);
+      roundedRect(263, 420, 103, 8, 3, "#111923", "#54616b");
+      roundedRect(265, 422, 99 * Math.min(1, output.progress.A), 4, 2, "#d9a85d");
       context.fillStyle = "#79cbd0";
       context.font = "700 8px system-ui, sans-serif";
-      context.fillText("B", 359, 424);
+      context.fillText("CHUTE B", 391, 424);
       context.fillStyle = "#dce6df";
-      context.font = "600 7px system-ui, sans-serif";
-      context.fillText(`${output.counts.B}/${output.targets.B}`, 373, 424);
-      roundedRect(394, 420, 82, 8, 3, "#111923", "#54616b");
-      roundedRect(396, 422, 78 * Math.min(1, output.progress.B), 4, 2, "#67bdc5");
+      context.font = "600 8px system-ui, sans-serif";
+      context.fillText(`${output.counts.B}/${output.targets.B}`, 447, 424);
+      roundedRect(484, 420, 103, 8, 3, "#111923", "#54616b");
+      roundedRect(486, 422, 99 * Math.min(1, output.progress.B), 4, 2, "#67bdc5");
       context.textAlign = "center";
       context.fillStyle = output.complete ? "#8de1c7" : "#f0c77d";
-      context.font = "700 7px system-ui, sans-serif";
-      context.fillText(output.status, 600, 438);
+      context.font = "700 8px system-ui, sans-serif";
+      context.fillText(`BALANCE · ${output.status}`, 695, 438);
 
       roundedRect(168, 452, 624, 20, 5, "rgb(23 31 42 / 90%)", "#4d6067");
       context.fillStyle = "#dce6df";
@@ -1870,26 +2059,39 @@ const HUD = {
     }
 
     if (state === "playing" || state === "paused") {
-      const level = Levels.current;
       roundedRect(155, 476, 650, 38, 6, "rgb(23 31 42 / 92%)", "#4d6067");
       context.fillStyle = "#dce6df";
       context.textAlign = "center";
       const supplyStatus = Ions.active.length === 0
-        ? `SUPPLY ${level.deliveryNumber}/${level.deliveryCount} · CHARGING`
+        ? `NEXT ION CHARGING · TARGET ${level.targetChute}`
         : `ION ${level.deliveryNumber}/${level.deliveryCount} · TARGET ${level.targetChute}`;
       context.font = "700 7px system-ui, sans-serif";
       context.fillText(
-        `${state === "paused" ? "PAUSED · " : ""}${level.instructions} · ${supplyStatus}`,
+        `${level.name.toUpperCase()} · ${level.instructions} · ${supplyStatus}`,
         480,
         487,
       );
       context.fillStyle = "#b8c8c8";
-      context.font = "600 6px system-ui, sans-serif";
+      context.font = "600 7px system-ui, sans-serif";
       context.fillText(
         "1/2 SELECT · TAB NEXT · ↑/↓ FIELD · +/- POWER · WASD POLES · ESC PAUSE · R RESTART · T TITLE",
         480,
         501,
       );
+      if (hudFeedback.message && performance.now() < hudFeedback.expiresAt) {
+        const feedbackColor = {
+          info: "#dce6df",
+          field: "#8fe0d4",
+          success: "#9ce5c8",
+          warning: "#ffd08f",
+          error: "#ffaaa0",
+        }[hudFeedback.kind] || "#dce6df";
+        roundedRect(155, 516, 650, 16, 5, "rgb(23 31 42 / 94%)", "#536674");
+        context.fillStyle = feedbackColor;
+        context.textAlign = "center";
+        context.font = "700 8px system-ui, sans-serif";
+        context.fillText(hudFeedback.message, 480, 524);
+      }
       if (state === "playing") {
         return;
       }
@@ -1909,10 +2111,16 @@ const HUD = {
       context.fillStyle = "#f2cb82";
       context.font = "700 10px system-ui, sans-serif";
 
+      const lossHeading = Ions.lossReason === "tangled warp threads"
+        ? "THREAD COLLISION"
+        : ["winding tube wall", "quadrupole chamber wall", "chute fork wall", "left the loom"]
+          .includes(Ions.lossReason)
+          ? "ION ESCAPED"
+          : "ION LOST";
       const heading = {
         paused: "WEAVE PAUSED",
         won: Levels.hasNextLevel ? "FIRST SELVEDGE SECURED" : "TWIN CURRENT COMPLETE",
-        lost: "ION MISROUTED",
+        lost: lossHeading,
       }[state];
       context.fillText(heading, 480, 247);
       context.fillStyle = "#edf1e9";
@@ -1965,6 +2173,10 @@ const Renderer = (() => {
   function resize() {
     const bounds = canvas.getBoundingClientRect();
     const viewport = viewportFor(bounds);
+    document.documentElement.classList.toggle(
+      "compact-game-hud",
+      bounds.width < Settings.hudCompactWidth,
+    );
     pixelRatio = Math.min(window.devicePixelRatio || 1, Settings.pixelRatioLimit);
     scale = viewport.scale;
     offsetX = viewport.offsetX;
@@ -2021,7 +2233,14 @@ const Renderer = (() => {
     HUD.render();
   }
 
-  return { resize, render, toScenePoint };
+  return {
+    resize,
+    render,
+    toScenePoint,
+    isCompact() {
+      return container.getBoundingClientRect().width < Settings.hudCompactWidth;
+    },
+  };
 })();
 
 const Game = (() => {
@@ -2030,6 +2249,13 @@ const Game = (() => {
   function enterPlaying() {
     if (GameState.transition("playing")) {
       Ions.queueLaunch();
+      HUD.notify(
+        Levels.current.route === "advanced"
+          ? "HAZARD WARNING · WARP THREADS ACTIVE"
+          : `LEVEL READY · ROUTE ION TO CHUTE ${Levels.current.targetChute}`,
+        Levels.current.route === "advanced" ? "warning" : "info",
+        4000,
+      );
       Sound.play("toggle");
     }
   }
@@ -2047,11 +2273,15 @@ const Game = (() => {
   }
 
   function pause() {
-    GameState.transition("paused");
+    if (GameState.transition("paused")) {
+      HUD.notify("WEAVE PAUSED · ION AND TIMER FROZEN", "info", 4000);
+    }
   }
 
   function resume() {
-    GameState.transition("playing");
+    if (GameState.transition("playing")) {
+      HUD.notify("WEAVE RESUMED", "info");
+    }
   }
 
   function reset() {
@@ -2061,6 +2291,7 @@ const Game = (() => {
     QuadrupoleFields.reset();
     Scoring.reset();
     OutputBalance.reset();
+    HUD.reset();
     GameLoop.resetClock();
   }
 
@@ -2091,9 +2322,11 @@ const Game = (() => {
       state: GameState.current,
       elapsed: GameState.elapsed,
       level: Levels.current.name,
+      levelNumber: Levels.current.number,
       targetChute: Levels.current.targetChute,
       deliveryNumber: Levels.current.deliveryNumber,
       deliveryCount: Levels.current.deliveryCount,
+      remainingIons: Levels.current.remainingIons,
       instructions: Levels.current.instructions,
       tubeRoute: Levels.current.route,
       tubeRouteLength: activeTubeRoute().length,

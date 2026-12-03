@@ -74,3 +74,9 @@ loses 100 points (other losses subtract 50; score never drops below zero). HUD a
 focused ions divided by launches; delivered progress tracks all six level objectives.
 Output chute counts are separate from level scoring and are incremented only when an ion
 actually crosses a chute opening.
+
+The HUD shows the level, score, remaining ion supply, both chute counts, balance status,
+active node and field orientation, and overall objective progress. Delivery, field changes,
+collisions, escapes, hazards, wins, and losses produce colored feedback. At compact widths,
+the detailed HUD moves to a readable status panel above the canvas to avoid scaling text into
+overlapping or unreadable labels.

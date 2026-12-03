@@ -46,6 +46,239 @@ h1 {
   line-height: 1.15;
 }
 
+.game-status-hud[hidden] {
+  display: none;
+}
+
+.game-status-hud:not([hidden]) {
+  display: grid;
+}
+
+.game-status-hud {
+  gap: 0.55rem;
+  margin-bottom: 0.75rem;
+  padding: 0.65rem;
+  border: 1px solid #536674;
+  border-radius: 0.7rem;
+  background:
+    radial-gradient(ellipse at 2% 0%, rgb(85 134 139 / 15%), transparent 48%),
+    linear-gradient(135deg, #1d2a37, #141d28);
+  color: #e7eee9;
+  box-shadow: 0 0.6rem 1.4rem rgb(0 0 0 / 24%);
+}
+
+.game-status-topline,
+.game-status-topline > div,
+.game-status-chute > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.game-status-topline {
+  min-width: 0;
+  color: #f0cd8b;
+  font-size: 0.78rem;
+}
+
+.game-status-topline > strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-status-state {
+  flex: 0 0 auto;
+  padding: 0.2rem 0.45rem;
+  border: 1px solid #5b7780;
+  border-radius: 999px;
+  background: #21323b;
+  color: #8fe0d4;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.game-status-state[data-state="paused"] {
+  border-color: #b9925b;
+  color: #f1c979;
+}
+
+.game-status-state[data-state="won"] {
+  border-color: #62a991;
+  color: #9ce5c8;
+}
+
+.game-status-state[data-state="lost"] {
+  border-color: #ba706d;
+  color: #ffaaa0;
+}
+
+.game-status-stats,
+.game-status-chutes,
+.game-status-details {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.game-status-stat,
+.game-status-chute,
+.game-status-details > div {
+  min-width: 0;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid rgb(139 162 169 / 24%);
+  border-radius: 0.45rem;
+  background: rgb(7 15 23 / 36%);
+}
+
+.game-status-stat > span,
+.game-status-chute > div > span,
+.game-status-details > div > span {
+  display: block;
+  margin-bottom: 0.15rem;
+  color: #a9bdc2;
+  font-size: 0.58rem;
+  font-weight: 750;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.game-status-stat > strong,
+.game-status-chute > div > strong,
+.game-status-details > div > strong {
+  display: block;
+  overflow: hidden;
+  color: #f1f3eb;
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-status-stat progress,
+.game-status-chute progress {
+  display: block;
+  width: 100%;
+  height: 0.32rem;
+  margin-top: 0.3rem;
+  overflow: hidden;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: #101923;
+}
+
+.game-status-stat progress::-webkit-progress-bar,
+.game-status-chute progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: #101923;
+}
+
+.game-status-stat progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: #8ad8d0;
+}
+
+.game-status-stat progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: #8ad8d0;
+}
+
+.game-status-chute-a progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: #d9a85d;
+}
+
+.game-status-chute-a progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: #d9a85d;
+}
+
+.game-status-chute-b progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: #67bdc5;
+}
+
+.game-status-chute-b progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: #67bdc5;
+}
+
+.game-status-details {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
+}
+
+.game-status-details #hud-balance[data-balanced="true"] {
+  color: #9ce5c8;
+}
+
+.game-status-details #hud-balance {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.game-status-details #hud-field {
+  color: #f0cd8b;
+}
+
+.game-status-hazards,
+.game-status-scoring,
+.game-status-feedback,
+.game-status-controls {
+  margin: 0;
+  font-size: 0.65rem;
+  line-height: 1.35;
+}
+
+.game-status-hazards {
+  color: #a9bdc2;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+}
+
+.game-status-scoring {
+  color: #b8c8c8;
+  font-size: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-status-hazards[data-active="true"] {
+  color: #ffd08f;
+}
+
+.game-status-feedback {
+  min-height: 0.9rem;
+  color: #c8d8d6;
+  font-weight: 700;
+}
+
+.game-status-feedback[data-kind="success"] {
+  color: #9ce5c8;
+}
+
+.game-status-feedback[data-kind="warning"] {
+  color: #ffd08f;
+}
+
+.game-status-feedback[data-kind="error"] {
+  color: #ffaaa0;
+}
+
+.game-status-feedback[data-kind="field"] {
+  color: #8fe0d4;
+}
+
+.game-status-controls {
+  color: #afbec2;
+  font-size: 0.6rem;
+}
+
+.compact-game-hud .game-status-hud:not([hidden]) {
+  display: grid;
+}
+
 .game-container {
   position: relative;
   overflow: hidden;
@@ -398,6 +631,31 @@ h1 {
 }
 
 @media (max-width: 420px) {
+  .game-status-hud {
+    gap: 0.4rem;
+    padding: 0.5rem;
+  }
+
+  .game-status-topline {
+    font-size: 0.7rem;
+  }
+
+  .game-status-stat,
+  .game-status-chute,
+  .game-status-details > div {
+    padding: 0.35rem;
+  }
+
+  .game-status-stat > strong,
+  .game-status-chute > div > strong,
+  .game-status-details > div > strong {
+    font-size: 0.7rem;
+  }
+
+  .game-status-details {
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.4fr);
+  }
+
   .title-copy h2 {
     font-size: 1.25rem;
   }
