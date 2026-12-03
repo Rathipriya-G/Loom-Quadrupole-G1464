@@ -821,13 +821,15 @@ const Levels = (() => {
   const levels = [
     Object.freeze({
       name: "First Selvedge",
-      deliveries: Object.freeze(["A"]),
+      deliveries: Object.freeze(["A", "B"]),
+      instructions: "INTRO · GUIDE ONE ION INTO EACH CHUTE",
       launchX: TubeRoute.start.x,
       launchY: TubeRoute.start.y,
     }),
     Object.freeze({
       name: "Twin Current",
       deliveries: Object.freeze(["A", "B"]),
+      instructions: "TWIN CURRENT · KEEP BOTH CHUTE OUTPUTS BALANCED",
       launchX: TubeRoute.start.x,
       launchY: TubeRoute.start.y,
     }),
@@ -843,6 +845,7 @@ const Levels = (() => {
         targetChute: level.deliveries[deliveryIndex],
         deliveryNumber: deliveryIndex + 1,
         deliveryCount: level.deliveries.length,
+        instructions: level.instructions,
         launchX: level.launchX,
         launchY: level.launchY,
       };
@@ -1668,19 +1671,24 @@ const HUD = {
 
     if (state === "playing" || state === "paused") {
       const level = Levels.current;
-      roundedRect(205, 478, 550, 28, 6, "rgb(23 31 42 / 90%)", "#4d6067");
+      roundedRect(155, 476, 650, 38, 6, "rgb(23 31 42 / 92%)", "#4d6067");
       context.fillStyle = "#dce6df";
-      context.font = "600 7px system-ui, sans-serif";
       context.textAlign = "center";
-      const ionStatus = Ions.active.length === 0
-        ? "ION CHARGING"
-        : `ION ${level.deliveryNumber}/${level.deliveryCount}`;
+      const supplyStatus = Ions.active.length === 0
+        ? `SUPPLY ${level.deliveryNumber}/${level.deliveryCount} · CHARGING`
+        : `ION ${level.deliveryNumber}/${level.deliveryCount} · TARGET ${level.targetChute}`;
+      context.font = "700 7px system-ui, sans-serif";
       context.fillText(
-        `${state === "paused" ? "PAUSED" : level.name.toUpperCase()}  ·  ${ionStatus}` +
-          ` → ${level.targetChute}  ·  1/2 NODE  ·  ↑/↓ FIELD  ·  +/- POWER` +
-          `  ·  WASD POLES  ·  CLICK NODE/POLE/FIELD/BAR`,
+        `${state === "paused" ? "PAUSED · " : ""}${level.instructions} · ${supplyStatus}`,
         480,
-        492,
+        487,
+      );
+      context.fillStyle = "#b8c8c8";
+      context.font = "600 6px system-ui, sans-serif";
+      context.fillText(
+        "1/2 NODE · ↑/↓ FIELD · +/- POWER · WASD POLES · CLICK NODE/POLE/FIELD/BAR",
+        480,
+        501,
       );
       if (state === "playing") {
         return;
@@ -1872,6 +1880,7 @@ const Game = (() => {
       targetChute: Levels.current.targetChute,
       deliveryNumber: Levels.current.deliveryNumber,
       deliveryCount: Levels.current.deliveryCount,
+      instructions: Levels.current.instructions,
       hasNextLevel: Levels.hasNextLevel,
       activeNode: QuadrupoleFields.activeNode,
       nodes: QuadrupoleFields.allNodes,

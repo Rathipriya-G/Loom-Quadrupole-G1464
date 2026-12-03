@@ -31,11 +31,12 @@ focus and activation.
 
 ## Levels
 
-- **First Selvedge**: route one focused ion into the upper A chute.
-- **Twin Current**: balance two ions in sequence through A, then B.
+- **First Selvedge**: introductory, single-screen trial. Guide its fixed two-ion supply
+  into A, then B. The woven warp is decorative; it does not tangle or obstruct ions.
+- **Twin Current**: repeat the A-then-B route and meet both output targets.
 
-The output-balance HUD tracks actual ion entries independently: chute A targets 2
-deliveries and chute B targets 1 across the trials. Each ion must cross the chute
+The output-balance HUD tracks actual ion entries independently: both chutes target 2
+deliveries across the trials. Each ion must cross the chute
 opening while moving forward and fit within its opening. The final completion requires
 both quotas and normalized chute throughput within a one-delivery-step tolerance;
 the meter identifies which chute is over- or under-supplied while the weave is in
@@ -56,6 +57,6 @@ read-only view of the current state, node settings, active ion properties, and l
 Scoring records each ion's launch, accurate focus, delivery, escape, and loss once. A focused
 ion earns 100–150 points based on alignment, a successful delivery earns 300, and an escape
 loses 100 points (other losses subtract 50; score never drops below zero). HUD accuracy is
-focused ions divided by launches; delivered progress tracks all three level objectives.
+focused ions divided by launches; delivered progress tracks all four level objectives.
 Output chute counts are separate from level scoring and are incremented only when an ion
 actually crosses a chute opening.
